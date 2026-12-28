@@ -63,7 +63,12 @@ impl<'a> Remote<'a> {
 }
 
 pub fn can_hacktivate(device: &Device) -> bool {
-    if device.mode != Mode::Normal || device.version_major() > 7 {
+    device.mode == Mode::Normal && hacktivation_supported(device)
+}
+
+// the version has to be filled in, from the running system or from the mounted one
+pub fn hacktivation_supported(device: &Device) -> bool {
+    if device.version_major() > 7 {
         return false;
     }
     let product = device.product.as_str();
@@ -106,29 +111,59 @@ pub fn hacktivate(paths: &Paths, tools: &Toolbox, device: &Device) -> Result<()>
     if !can_hacktivate(device) {
         return Err(Error::new("hacktivation is not supported for this device and version"));
     }
-    let data_ark = uses_data_ark(device);
-    let patch = if data_ark { None } else { Some(lockdownd_patch(paths, device)?) };
+    check_hacktivation_files(paths, device)?;
     let remote = Remote::booted(paths, tools)?;
-    let work = paths.tmp.join("hacktivate");
-    fs::create_dir(&work)?;
-    let Some(patch) = patch else {
-        let ark = work.join("data_ark.plist");
-        fs::write_string(&ark, "<plist><dict><key>com.apple.mobile.lockdown_cache-ActivationState</key><string>FactoryActivated</string></dict></plist>\n")?;
-        remote.put(&ark, DATA_ARK)?;
-        // the cdma iphone 4 loses its baseband on 4.x without the shim
-        if device.product == "iPhone3,3" && device.version_major() == 4 {
-            remote.put(&paths.resource("jailbreak/bspqmishim.deb"), "/tmp/bspqmishim.deb")?;
-            remote.run("dpkg -i /tmp/bspqmishim.deb")?;
-        }
-        remote.run("reboot")?;
-        ui::log("Done. The device should reboot now");
-        return Ok(());
-    };
-    if remote.has(&format!("{LOCKDOWND}.orig"))? {
+    if !uses_data_ark(device) && remote.has(&format!("{LOCKDOWND}.orig"))? {
         return Err(Error::new("the device is already hacktivated").hint("* Use Revert Hacktivation to undo it"));
     }
+    apply_hacktivation(paths, tools, device, &remote, "")?;
+    remote.run("reboot")?;
+    ui::log("Done. The device should reboot now");
+    Ok(())
+}
+
+// everything hacktivation copies or patches with, checked before the device is changed
+pub fn check_hacktivation_files(paths: &Paths, device: &Device) -> Result<()> {
+    if !uses_data_ark(device) {
+        lockdownd_patch(paths, device)?;
+    } else if device.product == "iPhone3,3" && device.version_major() == 4 {
+        fs::ensure_file(&paths.resource("jailbreak/bspqmishim.deb"))?;
+    }
+    Ok(())
+}
+
+// root is empty on a running system and the mount point of the system on the ramdisk
+pub fn apply_hacktivation(paths: &Paths, tools: &Toolbox, device: &Device, remote: &Remote<'_>, root: &str) -> Result<()> {
+    let ramdisk = !root.is_empty();
+    let work = paths.tmp.join("hacktivate");
+    fs::create_dir(&work)?;
+    if uses_data_ark(device) {
+        let ark = work.join("data_ark.plist");
+        fs::write_string(&ark, "<plist><dict><key>com.apple.mobile.lockdown_cache-ActivationState</key><string>FactoryActivated</string></dict></plist>\n")?;
+        remote.put(&ark, &format!("{root}{DATA_ARK}"))?;
+        // the cdma iphone 4 loses its baseband on 4.x without the shim
+        if device.product == "iPhone3,3" && device.version_major() == 4 {
+            let shim = paths.resource("jailbreak/bspqmishim.deb");
+            if ramdisk {
+                // cydia installs it on the first boot, dpkg cannot run on the ramdisk
+                let folder = format!("{root}/private/var/root/Media/Cydia/AutoInstall");
+                remote.run(&format!("mkdir -p {folder}"))?;
+                remote.put(&shim, &format!("{folder}/bspqmishim.deb"))?;
+            } else {
+                remote.put(&shim, "/tmp/bspqmishim.deb")?;
+                remote.run("dpkg -i /tmp/bspqmishim.deb")?;
+            }
+        }
+        return Ok(());
+    }
+    let target = format!("{root}{LOCKDOWND}");
+    if remote.has(&format!("{target}.orig"))? {
+        ui::warn("The device is already hacktivated");
+        return Ok(());
+    }
+    let patch = lockdownd_patch(paths, device)?;
     let original = work.join("lockdownd");
-    let bytes = remote.read(LOCKDOWND)?;
+    let bytes = remote.read(&target)?;
     if bytes.is_empty() {
         return Err(Error::new("could not read lockdownd from the device"));
     }
@@ -139,13 +174,11 @@ pub fn hacktivate(paths: &Paths, tools: &Toolbox, device: &Device) -> Result<()>
         return Err(Error::new("patching lockdownd failed"));
     }
     // keep the original before anything is written over it
-    remote.run(&format!("mv {LOCKDOWND} {LOCKDOWND}.orig"))?;
-    if let Err(error) = remote.put(&patched, LOCKDOWND).and_then(|()| remote.run(&format!("chmod +x {LOCKDOWND}")).map(drop)) {
-        remote.run(&format!("cp {LOCKDOWND}.orig {LOCKDOWND}"))?;
+    remote.run(&format!("mv {target} {target}.orig"))?;
+    if let Err(error) = remote.put(&patched, &target).and_then(|()| remote.run(&format!("chmod +x {target}")).map(drop)) {
+        remote.run(&format!("cp {target}.orig {target}"))?;
         return Err(error);
     }
-    remote.run("reboot")?;
-    ui::log("Done. The device should reboot now");
     Ok(())
 }
 

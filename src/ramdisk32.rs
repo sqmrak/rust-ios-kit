@@ -289,6 +289,7 @@ pub fn jailbreak(
     device: &Device,
     build: Option<String>,
     stashing: bool,
+    hacktivate: bool,
 ) -> Result<()> {
     let ramdisk = Ramdisk32::new(paths, platform, tools, device, build);
     let dir = ramdisk.prepare()?;
@@ -296,7 +297,7 @@ pub fn jailbreak(
         restore::pwn_dfu(paths, platform, tools, device, false)?;
     }
     ramdisk.boot(&dir)?;
-    crate::jailbreak::jailbreak(paths, platform, tools, device, stashing)
+    crate::jailbreak::jailbreak(paths, platform, tools, device, stashing, hacktivate)
 }
 
 #[cfg(test)]

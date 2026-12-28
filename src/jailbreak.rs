@@ -20,12 +20,15 @@ pub enum Step {
     Unpack(String),
     // drops the patcyh package and registers the replacement packages in dpkg
     ReplacePatcyh,
+    // marks the system on /mnt1 as activated
+    Hacktivate,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Choices {
     pub openssh: bool,
     pub stashing: bool,
+    pub hacktivate: bool,
 }
 
 const EXTRAS: [&str; 3] = ["sshdeb.tar", "openssh.tar.gz", "openssl.tar.gz"];
@@ -140,6 +143,10 @@ pub fn plan(device: &Device, version: &str, build: &str, installed: bool, choice
     if !(major == 9 || (major == 8 && minor >= 3)) {
         steps.push(Step::ReplacePatcyh);
     }
+    // after the bootstrap and before the step that reboots
+    if choices.hacktivate {
+        steps.push(Step::Hacktivate);
+    }
     if major == 7 || daibutsu {
         steps.push(Step::Put("daibutsu/move.sh".into(), "/mnt1".into()));
         steps.push(run(format!("bash /mnt1/move.sh {version}; rm /mnt1/move.sh")));
@@ -164,7 +171,14 @@ fn source(paths: &Paths, name: &str) -> std::path::PathBuf {
     }
 }
 
-pub fn execute(paths: &Paths, platform: &Platform, remote: &Remote<'_>, steps: &[Step]) -> Result<()> {
+pub fn execute(
+    paths: &Paths,
+    platform: &Platform,
+    tools: &Toolbox,
+    device: &Device,
+    remote: &Remote<'_>,
+    steps: &[Step],
+) -> Result<()> {
     // every input is checked before the first change on the device
     for step in steps {
         match step {
@@ -178,6 +192,7 @@ pub fn execute(paths: &Paths, platform: &Platform, remote: &Remote<'_>, steps: &
                 fs::ensure_file(&source(paths, "nopatcyh.tar"))?;
                 fs::ensure_file(&source(paths, "melder.status"))?;
             }
+            Step::Hacktivate => crate::tweaks::check_hacktivation_files(paths, device)?,
             Step::Run(_) => {}
         }
     }
@@ -202,6 +217,7 @@ pub fn execute(paths: &Paths, platform: &Platform, remote: &Remote<'_>, steps: &
                 remote.unpack(&source(paths, name), name.ends_with(".gz"))?;
             }
             Step::ReplacePatcyh => replace_patcyh(paths, remote)?,
+            Step::Hacktivate => crate::tweaks::apply_hacktivation(paths, tools, device, remote, "/mnt1")?,
         }
     }
     Ok(())
@@ -222,7 +238,7 @@ fn replace_patcyh(paths: &Paths, remote: &Remote<'_>) -> Result<()> {
     remote.put(&merged, "/mnt1/private/var/lib/dpkg/status")
 }
 
-pub fn jailbreak(paths: &Paths, platform: &Platform, tools: &Toolbox, device: &Device, stashing: bool) -> Result<()> {
+pub fn jailbreak(paths: &Paths, platform: &Platform, tools: &Toolbox, device: &Device, stashing: bool, hacktivate: bool) -> Result<()> {
     let remote = Remote::open(paths, tools, "alpine".to_string())?;
     let (version, build) = crate::tweaks::installed_version(&remote, device)?;
     ui::log(&format!("The device is on iOS {version} ({build})"));
@@ -233,8 +249,12 @@ pub fn jailbreak(paths: &Paths, platform: &Platform, tools: &Toolbox, device: &D
     if installed {
         ui::warn("The device is already jailbroken, only OpenSSH is installed");
     }
-    let steps = plan(device, &version, &build, installed, Choices { openssh: true, stashing })?;
-    execute(paths, platform, &remote, &steps)?;
+    let mounted = Device { version: version.clone(), build: build.clone(), ..device.clone() };
+    let hacktivate = !installed
+        && crate::tweaks::hacktivation_supported(&mounted)
+        && (hacktivate || ui::confirm("Hacktivate the device as well?", false)?);
+    let steps = plan(&mounted, &version, &build, installed, Choices { openssh: true, stashing, hacktivate })?;
+    execute(paths, platform, tools, &mounted, &remote, &steps)?;
     ui::log("Done. The device should reboot now");
     Ok(())
 }
@@ -245,7 +265,7 @@ mod tests {
 
     fn steps(product: &str, version: &str) -> Vec<Step> {
         let device = Device { product: product.into(), ..Device::default() };
-        plan(&device, version, "BUILD", false, Choices { openssh: true, stashing: false }).unwrap()
+        plan(&device, version, "BUILD", false, Choices { openssh: true, stashing: false, hacktivate: false }).unwrap()
     }
 
     fn at(steps: &[Step], wanted: &Step) -> usize {
@@ -284,12 +304,22 @@ mod tests {
     }
 
     #[test]
+    fn hacktivation_happens_before_the_reboot() {
+        for version in ["6.1.3", "7.1.2"] {
+            let device = Device { product: "iPhone3,1".into(), ..Device::default() };
+            let choices = Choices { hacktivate: true, ..Choices::default() };
+            let list = plan(&device, version, "B", false, choices).unwrap();
+            assert!(at(&list, &Step::Hacktivate) < list.len() - 1, "{version}");
+        }
+    }
+
+    #[test]
     fn unsupported_versions_are_refused_and_an_old_jailbreak_is_left_alone() {
         let device = Device { product: "iPhone5,2".into(), ..Device::default() };
         for version in ["9.3.5", "10.3.3", "2.0"] {
             assert!(plan(&device, version, "B", false, Choices::default()).is_err(), "{version}");
         }
-        let again = plan(&device, "8.4.1", "B", true, Choices { openssh: true, stashing: false }).unwrap();
+        let again = plan(&device, "8.4.1", "B", true, Choices { openssh: true, stashing: false, hacktivate: false }).unwrap();
         assert!(!again.iter().any(|step| matches!(step, Step::Put(..))));
         assert_eq!(again.last(), Some(&run("reboot_bak")));
     }

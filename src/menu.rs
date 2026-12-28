@@ -803,7 +803,7 @@ impl<'a> Session<'a> {
             restore::enter_pwned(self.paths, self.platform, self.tools, &self.device)?;
             self.refresh()?;
         }
-        crate::ramdisk32::jailbreak(self.paths, self.platform, self.tools, &self.device, build, self.opts.stashing)?;
+        crate::ramdisk32::jailbreak(self.paths, self.platform, self.tools, &self.device, build, self.opts.stashing, self.opts.hacktivate)?;
         ui::pause()
     }
 }
