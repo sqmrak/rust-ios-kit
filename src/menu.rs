@@ -196,6 +196,9 @@ impl<'a> Session<'a> {
             if self.device.is_32bit() && matches!(self.device.proc(), 5 | 6) {
                 items.push("Tethered Restore".to_string());
             }
+            if self.device.can_drav6() {
+                items.push("DRA v6 (any iOS)".to_string());
+            }
             items.push("Enter iOS Version".to_string());
             items.push("Select Local IPSW".to_string());
             items.push("IPSW Downloader".to_string());
@@ -218,6 +221,13 @@ impl<'a> Session<'a> {
                     Err(e) => ui::warn(&e.message),
                 }
                 ui::pause()?;
+                continue;
+            }
+            if items[choice] == "DRA v6 (any iOS)" {
+                if let Err(error) = self.drav6_menu() {
+                    ui::report(&error);
+                    ui::pause()?;
+                }
                 continue;
             }
             let tethered = items[choice] == "Tethered Restore";
@@ -360,7 +370,9 @@ impl<'a> Session<'a> {
         for kind in dumps {
             actions::dump(self.paths, self.platform, self.tools, &self.device, kind)?;
         }
-        if self.target.tethered {
+        if self.target.drav6 {
+            self.restore_drav6()?;
+        } else if self.target.tethered {
             self.restore_tethered()?;
         } else if self.target.signed {
             restore::restore_target(self.paths, self.platform, self.tools, &self.device, &self.target)?;
@@ -425,6 +437,82 @@ impl<'a> Session<'a> {
         }
         ui::pause()?;
         Ok(true)
+    }
+
+    fn drav6_menu(&mut self) -> Result<()> {
+        let product = self.device.product.clone();
+        let (base_version, base_build) = device::drav6_base(&product)
+            .ok_or_else(|| Error::new("DRA v6 is not available for this device"))?;
+        let choice = self.select("DRA v6 (any iOS)", &["Enter iOS Version", "Select Local IPSW", "Go Back"])?;
+        match choice {
+            0 => {
+                let version = ui::read_line("Enter the iOS version (eg. 10.3.3): ")?;
+                self.pick_version(version.trim())?;
+            }
+            1 => self.pick_local_ipsw()?,
+            _ => return Ok(()),
+        }
+        if !device::drav6_supports(&product, &self.target.version) {
+            return Err(Error::new(format!("DRA v6 does not restore {product} to iOS {}", self.target.version)));
+        }
+        if matches!(product.as_str(), "iPad2,2" | "iPad2,3") {
+            ui::warn("This option is experimental and may have very low success rates booting.");
+        }
+        let prompt = format!("Enter the path to the iOS {base_version} base IPSW (press Enter to download it): ");
+        let path = ui::read_line(&prompt)?;
+        let base = if path.trim().is_empty() {
+            restore::download_only(self.paths, self.platform, &self.device, base_version, base_build)?
+        } else {
+            let base = restore::local_target(self.paths, &product, std::path::Path::new(path.trim()), self.opts.skip_verify)?;
+            if base.build != base_build {
+                return Err(Error::new(format!(
+                    "the base IPSW is iOS {} ({}), this device needs {base_version} ({base_build})",
+                    base.version, base.build
+                )));
+            }
+            let base = base.ipsw.ok_or_else(|| Error::new("no base IPSW was selected"))?;
+            if !self.opts.skip_verify {
+                ipsw::verify(self.paths, self.platform, &product, base_build, &base)?;
+            }
+            base
+        };
+        // a stock restore of the latest system is not a dra v6 restore
+        self.target.signed = false;
+        self.target.powder = true;
+        self.target.drav6 = true;
+        self.target.base_version = base_version.to_string();
+        self.target.base_build = base_build.to_string();
+        self.target.base_ipsw = Some(base);
+        if self.run_restore()? {
+            self.refresh()?;
+        }
+        Ok(())
+    }
+
+    // the base system stays signed, its blob is what the restore is authorized with
+    fn restore_drav6(&mut self) -> Result<()> {
+        let blob = shsh::save(
+            self.paths, self.platform, self.tools, &self.device, &self.target.base_version, &self.target.base_build,
+        )?;
+        self.target.shsh = Some(blob);
+        custom::build_for_device(self.paths, self.platform, self.tools, &self.device, &mut self.target, &self.opts)?;
+        self.enter_drav6_dfu()?;
+        restore::restore_target(self.paths, self.platform, self.tools, &self.device, &self.target)
+    }
+
+    fn enter_drav6_dfu(&mut self) -> Result<()> {
+        if self.device.proc() == 5 {
+            restore::enter_pwned(self.paths, self.platform, self.tools, &self.device)?;
+        } else {
+            restore::pwn_dfu(self.paths, self.platform, self.tools, &self.device, self.opts.pwned_dfu)?;
+        }
+        self.refresh()?;
+        // a board leaves the a5 in a raw pwned dfu, kdfu already runs a patched ibss
+        if self.device.proc() == 5 && self.tools.irecovery(&["-q"])?.lines().any(|line| line.starts_with("PWND")) {
+            let ibss = restore::patch_ibss(self.paths, self.platform, self.tools, &self.device)?;
+            self.tools.run("irecovery", &["-f", &ibss.display().to_string()])?;
+        }
+        Ok(())
     }
 
     // a tethered restore keeps the signed boot chain in nor, every later boot needs Just Boot

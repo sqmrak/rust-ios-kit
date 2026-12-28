@@ -98,6 +98,42 @@ pub fn jailbreak(product: &str, proc: u8, version: &str, build: &str, choices: C
     Payloads { files, punchd, daibutsu: uses_daibutsu(product, proc, version), legacy_builder: legacy }
 }
 
+// the archives of a restore with a base ipsw, powdersn0w patches the system itself on 6, 8 and 9
+pub fn powder(product: &str, version: &str, build: &str, stashing: bool) -> Vec<String> {
+    let major = number(version, 0);
+    let ios4 = major == 4;
+    let mut files: Vec<String> = Vec::new();
+    let mut add = |name: &str| files.push(name.to_string());
+    if ios4 {
+        add("aquila_4.tar");
+        add("fstab_old.tar");
+        add("cydiasubstrate5.tar");
+    } else if major == 7 {
+        add("aquila_7.tar");
+    } else if major == 5 {
+        add(&format!("g1lbertJB/{product}_{build}.tar"));
+        add("cydiasubstrate5.tar");
+    }
+    add("freeze.tar.gz");
+    add("melder.tar");
+    match major {
+        4 => {}
+        8 | 9 => add("fstab8.tar"),
+        7 => add("fstab7.tar"),
+        _ => add("fstab_rw.tar"),
+    }
+    if !stashing {
+        add("nostash.tar");
+    }
+    for name in ["sshdeb.tar", "openssh.tar.gz", "openssl.tar.gz"] {
+        add(name);
+    }
+    if !ios4 {
+        add("LukeZGD.tar");
+    }
+    files
+}
+
 // the script the daibutsu ramdisk runs on the first boot
 pub fn reboot_script(product: &str, version: &str, build: &str) -> String {
     let mut script = String::from("#!/bin/bash\nmount_hfs /dev/disk0s1s1 /mnt1; mount_hfs /dev/disk0s1s2 /mnt2; nvram -c\n");
@@ -153,6 +189,22 @@ mod tests {
         assert!(legacy_builder("4.1") && !legacy_builder("4.2.1") && legacy_builder("3.0"));
         let punchd = |version| jailbreak("iPhone3,1", 4, version, "B", Choices::default()).punchd;
         assert!(punchd("4.2.1") && !punchd("4.2.9") && !punchd("4.3.3"));
+    }
+
+    #[test]
+    fn a_base_restore_gets_one_fstab_and_its_own_untether() {
+        for (version, fstab_name, untether) in [
+            ("4.3.5", "fstab_old.tar", Some("aquila_4.tar")),
+            ("5.1.1", "fstab_rw.tar", Some("g1lbertJB/iPhone4,1_B.tar")),
+            ("6.1.3", "fstab_rw.tar", None),
+            ("7.1.2", "fstab7.tar", Some("aquila_7.tar")),
+            ("9.3.5", "fstab8.tar", None),
+        ] {
+            let list = powder("iPhone4,1", version, "B", false);
+            assert_eq!(fstab(&list), [fstab_name], "{version}");
+            let found = list.iter().find(|name| name.contains("aquila") || name.starts_with("g1lbertJB"));
+            assert_eq!(found.map(String::as_str), untether, "{version}");
+        }
     }
 
     #[test]

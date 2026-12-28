@@ -21,6 +21,7 @@ pub mod payloads;
 pub mod platform;
 pub mod plumesign;
 pub mod plist;
+pub mod powder;
 pub mod ramdisk;
 pub mod ramdisk32;
 pub mod restore;

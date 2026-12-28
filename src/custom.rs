@@ -60,13 +60,13 @@ pub fn prepare(request: &mut Request<'_>) -> Result<PathBuf> {
         Some(path) => path.clone(),
         None => crate::restore::download_target(request.paths, request.platform, request.device, request.target)?,
     };
+    if request.target.powder {
+        return crate::powder::prepare(request);
+    }
     if !needs_custom_image(request) {
         crate::ui::log("No custom IPSW is needed for this restore.");
         request.target.custom = Some(ipsw.clone());
         return Ok(ipsw);
-    }
-    if request.target.powder {
-        return Err(Error::new("powdersn0w restores with a base IPSW are not ported yet"));
     }
     if request.target.major() >= 10 {
         return Err(Error::new("ios 10 images cannot be modified"));
@@ -98,7 +98,15 @@ pub fn prepare(request: &mut Request<'_>) -> Result<PathBuf> {
 
     crate::ui::log(&format!("Preparing custom IPSW for {} {}", product, request.target.build));
     let keys = keys::fetch(request.paths, request.platform, product, &request.target.build)?;
-    let bundle_dir = write_bundle(request, role, &ipsw, &keys, !legacy, &work)?;
+    let image = Image {
+        role,
+        ipsw: &ipsw,
+        keys: &keys,
+        version: &request.target.version,
+        build: &request.target.build,
+        powdersn0w: !legacy,
+    };
+    let bundle_dir = write_bundle(request, &image, &work, &work)?;
 
     if daibutsu {
         let resources = request.paths.resource("jailbreak");
@@ -172,7 +180,7 @@ pub fn prepare(request: &mut Request<'_>) -> Result<PathBuf> {
     Ok(custom)
 }
 
-fn add_to_image(work: &Path, members: &[&str]) -> Result<()> {
+pub(crate) fn add_to_image(work: &Path, members: &[&str]) -> Result<()> {
     CommandSpec::new("zip").args(["-r0", "temp.ipsw"]).args(members).cwd(work).run_streamed()
 }
 
@@ -188,7 +196,7 @@ fn restore_plist_name(restore: &Value, key: &str) -> Result<String> {
     Ok(name.to_string())
 }
 
-fn decrypt(request: &Request<'_>, work: &Path, input: &str, output: &str, key: &keys::Key, extra: &[&str]) -> Result<()> {
+pub(crate) fn decrypt(request: &Request<'_>, work: &Path, input: &str, output: &str, key: &keys::Key, extra: &[&str]) -> Result<()> {
     let mut command = request.tools.command("xpwntool")?.args([input, output]);
     if !key.iv.is_empty() {
         command = command.args(["-iv", &key.iv, "-k", &key.key]);
@@ -222,23 +230,30 @@ fn root_size(request: &Request<'_>, ipsw: &Path, keys: &Keys, ramdisk: &str, wor
     Ok(FALLBACK_ROOT_SIZE)
 }
 
-fn write_bundle(
-    request: &Request<'_>,
-    role: Role,
-    ipsw: &Path,
-    keys: &Keys,
-    powdersn0w: bool,
-    work: &Path,
-) -> Result<PathBuf> {
+// the ipsw one bundle describes, a restore with a base has two
+pub(crate) struct Image<'a> {
+    pub role: Role,
+    pub ipsw: &'a Path,
+    pub keys: &'a Keys,
+    pub version: &'a str,
+    pub build: &'a str,
+    pub powdersn0w: bool,
+}
+
+// the bundle goes to work/FirmwareBundles, the files read out of the ipsw stay in scratch so
+// that a second image cannot pick up the ones of the first
+pub(crate) fn write_bundle(request: &Request<'_>, image: &Image<'_>, work: &Path, scratch: &Path) -> Result<PathBuf> {
+    let Image { role, ipsw, keys, version, build, powdersn0w } = *image;
     let device = request.device;
-    let restore_file = work.join("Restore.plist");
+    fs::create_dir(scratch)?;
+    let restore_file = scratch.join("Restore.plist");
     ipsw::extract_member(ipsw, "Restore.plist", &restore_file)?;
     let restore = plist::parse(&fs::read(&restore_file)?)?;
     let ramdisk = restore_plist_name(&restore, "RestoreRamDisks.User")?;
     let rootfs = restore_plist_name(&restore, "SystemRestoreImages.User")?;
 
     let manifest = if ipsw::archive_has(ipsw, "BuildManifest.plist") {
-        let file = work.join("BuildManifest.plist");
+        let file = scratch.join("BuildManifest.plist");
         ipsw::extract_member(ipsw, "BuildManifest.plist", &file)?;
         Some(plist::parse(&fs::read(&file)?)?)
     } else {
@@ -246,7 +261,7 @@ fn write_bundle(
     };
     let resources = request.paths.resource(format!(
         "firmware/FirmwareBundles/Down_{}_{}_{}.bundle",
-        device.product, request.target.version, request.target.build
+        device.product, version, build
     ));
     let files = if resources.is_dir() { fs::list_dir(&resources)? } else { Vec::new() };
     let names: Vec<String> = files.iter().map(|path| fs::file_name(path)).collect();
@@ -256,8 +271,8 @@ fn write_bundle(
         product: &device.product,
         model: &device.model,
         proc: device.proc(),
-        version: &request.target.version,
-        build: &request.target.build,
+        version,
+        build,
         target_version: &request.target.version,
         target_build: &request.target.build,
         base_build: &request.target.base_build,
@@ -267,7 +282,7 @@ fn write_bundle(
         manifest: manifest.as_ref().and_then(|value| value.path("BuildIdentities.0.Manifest")),
         ramdisk: &ramdisk,
         rootfs: &rootfs,
-        root_size: root_size(request, ipsw, keys, &ramdisk, work)?,
+        root_size: root_size(request, ipsw, keys, &ramdisk, scratch)?,
         sha1: &fs::sha1(ipsw)?,
         jailbreak: request.jailbreak,
         hacktivate: request.hacktivate,
@@ -318,7 +333,7 @@ fn write_bundle(
     Ok(dir)
 }
 
-fn saved_tar(request: &Request<'_>, kind: &str) -> Result<String> {
+pub(crate) fn saved_tar(request: &Request<'_>, kind: &str) -> Result<String> {
     let ecid = request.device.ecid.ok_or_else(|| Error::new(format!("the ECID is needed to find the saved {kind}")))?;
     let tar = request.paths.saved.join(&request.device.product).join(format!("{kind}-{ecid}.tar"));
     // building without it would give an image that loses the data
@@ -337,7 +352,7 @@ fn uses_data_ark(request: &Request<'_>) -> bool {
 }
 
 // puts the lockdownd patch into the bundle, or returns the archive that activates by data_ark
-fn hacktivate(request: &Request<'_>, bundle_dir: &Path) -> Result<Option<String>> {
+pub(crate) fn hacktivate(request: &Request<'_>, bundle_dir: &Path) -> Result<Option<String>> {
     if uses_data_ark(request) {
         let tar = request.paths.resource("jailbreak/hacktivate_dap.tar");
         fs::ensure_file(&tar)?;
@@ -359,7 +374,7 @@ fn hacktivate(request: &Request<'_>, bundle_dir: &Path) -> Result<Option<String>
     Ok(None)
 }
 
-fn beta_system_version(request: &Request<'_>, work: &Path) -> Result<String> {
+pub(crate) fn beta_system_version(request: &Request<'_>, work: &Path) -> Result<String> {
     let year = 2007 + request.target.major().min(9);
     let entry = |key: &str, value: &str| (key.to_string(), Value::String(value.to_string()));
     let value = Value::Dict(vec![
@@ -375,7 +390,7 @@ fn beta_system_version(request: &Request<'_>, work: &Path) -> Result<String> {
     Ok("systemversion.tar".to_string())
 }
 
-fn jailbreak_payloads(request: &Request<'_>, names: &[String], work: &Path) -> Result<Vec<PathBuf>> {
+pub(crate) fn jailbreak_payloads(request: &Request<'_>, names: &[String], work: &Path) -> Result<Vec<PathBuf>> {
     let resources = request.paths.resource("jailbreak");
     let mut files = Vec::new();
     for name in names {
@@ -395,7 +410,7 @@ fn jailbreak_payloads(request: &Request<'_>, names: &[String], work: &Path) -> R
 }
 
 // the target baseband is too old to be signed, the image gets the newest one and its digests
-fn replace_baseband(request: &Request<'_>, work: &Path) -> Result<()> {
+pub(crate) fn replace_baseband(request: &Request<'_>, work: &Path) -> Result<()> {
     let product = request.device.product.as_str();
     let Some((name, sha1)) = baseband::firmware(product) else {
         return Ok(());

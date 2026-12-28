@@ -21,6 +21,7 @@ pub struct Target {
     pub special: bool,
     pub base_version: String,
     pub base_build: String,
+    pub base_ipsw: Option<PathBuf>,
     pub ipsw: Option<PathBuf>,
     pub custom: Option<PathBuf>,
     pub shsh: Option<PathBuf>,

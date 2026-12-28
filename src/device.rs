@@ -359,6 +359,25 @@ pub fn can_drav6(product: &str) -> bool {
     )
 }
 
+// the targets the original offers, ios 4.1 and 4.2 on the ipod need a two stage restore that
+// is not ported
+pub fn drav6_supports(product: &str, version: &str) -> bool {
+    let mut parts = version.split('.').map(|part| part.parse::<u32>().unwrap_or(0));
+    let release = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+    let lowest = if product == "iPhone4,1" { (5, 0) } else { (4, 3) };
+    let highest = if product == "iPod4,1" { (6, 1) } else { (9, 3) };
+    can_drav6(product) && release >= lowest && release <= highest
+}
+
+// the signed system the exploit boots from
+pub fn drav6_base(product: &str) -> Option<(&'static str, &'static str)> {
+    match product {
+        "iPad2,1" | "iPad2,2" | "iPad2,3" | "iPhone4,1" => Some(("6.1.3", "10B329")),
+        "iPod4,1" => use_image(product),
+        _ => None,
+    }
+}
+
 pub fn version_major(version: &str) -> u32 {
     version.split('.').next().and_then(|v| v.parse().ok()).unwrap_or(0)
 }
@@ -423,6 +442,26 @@ mod tests {
         assert_eq!(ota_images("iPad2,4"), &[("8.4.1", "12H321")]);
         assert_eq!(ota_images("iPhone6,1"), &[("10.3.3", "14G60")]);
         assert!(ota_images("iPhone5,3").is_empty());
+    }
+
+    #[test]
+    fn drav6_keeps_to_its_devices_and_versions() {
+        for (product, version, allowed) in [
+            ("iPhone4,1", "5.0", true),
+            ("iPhone4,1", "4.3.5", false),
+            ("iPhone4,1", "9.3.5", true),
+            ("iPhone4,1", "10.3.3", false),
+            ("iPad2,2", "4.3", true),
+            ("iPod4,1", "6.1.5", true),
+            ("iPod4,1", "7.1.2", false),
+            ("iPod4,1", "4.2.1", false),
+            ("iPhone3,1", "6.1.3", false),
+        ] {
+            assert_eq!(drav6_supports(product, version), allowed, "{product} {version}");
+        }
+        assert_eq!(drav6_base("iPhone4,1"), Some(("6.1.3", "10B329")));
+        assert_eq!(drav6_base("iPod4,1"), Some(("6.1.6", "10B500")));
+        assert_eq!(drav6_base("iPhone3,1"), None);
     }
 
     #[test]
