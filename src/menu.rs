@@ -12,6 +12,23 @@ use crate::shsh;
 use crate::tools::Toolbox;
 use crate::ui;
 
+fn restore_dumps(device: &Device, opts: &Options) -> Result<Vec<&'static str>> {
+    let mut dumps = Vec::new();
+    // the image builder only reads a modem archive for a separate baseband image
+    if opts.disable_bbupdate && !opts.dead_bb && device.has_baseband() {
+        dumps.push(("baseband", "Disable Baseband Update"));
+    }
+    if opts.activation_records {
+        dumps.push(("activation", "Activation Records Option"));
+    }
+    if device.mode != Mode::Normal && !dumps.is_empty() {
+        let settings: Vec<_> = dumps.iter().map(|(_, label)| ui::tr(label)).collect();
+        return Err(Error::new(format!("{} → {}\n{}", ui::tr("Restore Options"), settings.join(", "),
+            ui::tr("Saving this data requires a jailbroken device in Normal mode with OpenSSH."))));
+    }
+    Ok(dumps.into_iter().map(|(kind, _)| kind).collect())
+}
+
 pub fn run(
     paths: &Paths,
     platform: &Platform,
@@ -319,6 +336,7 @@ impl<'a> Session<'a> {
         if self.target.version.is_empty() {
             return Err(Error::new("no target version was selected"));
         }
+        let dumps = restore_dumps(&self.device, &self.opts)?;
         let mut review = vec![format!("{}   iOS {} ({})", ui::tr("Target"), self.target.version, self.target.build)];
         if let Some(ipsw) = &self.target.ipsw {
             review.push(format!("{}   {}", ui::tr("Selected IPSW"), ipsw.display()));
@@ -338,11 +356,8 @@ impl<'a> Session<'a> {
                 ipsw::verify(self.paths, self.platform, &self.device.product, &self.target.build, path)?;
             }
         }
-        if self.opts.disable_bbupdate && !self.opts.dead_bb {
-            actions::dump(self.paths, self.platform, self.tools, &self.device, "baseband")?;
-        }
-        if self.opts.activation_records {
-            actions::dump(self.paths, self.platform, self.tools, &self.device, "activation")?;
+        for kind in dumps {
+            actions::dump(self.paths, self.platform, self.tools, &self.device, kind)?;
         }
         if self.target.tethered {
             self.restore_tethered()?;
@@ -790,5 +805,32 @@ impl<'a> Session<'a> {
         }
         crate::ramdisk32::jailbreak(self.paths, self.platform, self.tools, &self.device, build, self.opts.stashing)?;
         ui::pause()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restore_only_requests_archives_used_by_the_device() {
+        let mut device = Device { product: "iPhone3,1".into(), mode: Mode::Recovery, ..Device::default() };
+        let mut opts = Options { disable_bbupdate: true, ..Options::default() };
+        assert!(restore_dumps(&device, &opts).unwrap().is_empty());
+        assert!(opts.disable_bbupdate);
+        opts.activation_records = true;
+        assert!(restore_dumps(&device, &opts).is_err());
+        opts.activation_records = false;
+        device.product = "iPhone5,2".into();
+        device.mode = Mode::Dfu;
+        assert!(restore_dumps(&device, &opts).is_err());
+        device.mode = Mode::Normal;
+        assert_eq!(restore_dumps(&device, &opts).unwrap(), ["baseband"]);
+        opts.activation_records = true;
+        assert_eq!(restore_dumps(&device, &opts).unwrap(), ["baseband", "activation"]);
+        opts.dead_bb = true;
+        assert_eq!(restore_dumps(&device, &opts).unwrap(), ["activation"]);
+        opts.activation_records = false;
+        assert!(restore_dumps(&device, &opts).unwrap().is_empty());
     }
 }

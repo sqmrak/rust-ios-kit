@@ -145,6 +145,7 @@ pub fn translate(text: &str) -> &str {
         "Right away hold Play and Menu until the light flashes very quickly, then release." => "Сразу зажмите Play и Menu до быстрого мигания и отпустите.",
         "Connect the Apple TV to power and to the computer with a USB-C cable." => "Подключите Apple TV к питанию и к компьютеру кабелем USB-C.",
         "Hold Menu and Play until the light flashes rapidly, about 6 seconds, then release." => "Держите Menu и Play до быстрого мигания (около 6 секунд) и отпустите.",
+        "Saving this data requires a jailbroken device in Normal mode with OpenSSH." => "Для сохранения этих данных загрузите iOS в обычном режиме. Нужны джейлбрейк и OpenSSH.",
         "Restore Options" => "Параметры восстановления",
         "Skip IPSW Verification" => "Не проверять IPSW",
         "Jailbreak Option" => "Джейлбрейк",

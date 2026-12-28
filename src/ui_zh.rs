@@ -131,6 +131,7 @@ pub fn translate(text: &str) -> &str {
         "Right away hold Play and Menu until the light flashes very quickly, then release." => "立即同时按住播放键和菜单键，直到指示灯快速闪烁后松开。",
         "Connect the Apple TV to power and to the computer with a USB-C cable." => "将 Apple TV 接通电源，并用 USB-C 线连接电脑。",
         "Hold Menu and Play until the light flashes rapidly, about 6 seconds, then release." => "同时按住菜单键和播放键约 6 秒，直到指示灯快速闪烁后松开。",
+        "Saving this data requires a jailbroken device in Normal mode with OpenSSH." => "保存这些数据需要设备处于正常模式，已越狱并安装 OpenSSH。",
         "Restore Options" => "恢复选项",
         "Skip IPSW Verification" => "跳过 IPSW 验证",
         "Jailbreak Option" => "越狱",
