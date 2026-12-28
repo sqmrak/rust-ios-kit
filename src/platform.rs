@@ -244,7 +244,8 @@ impl Platform {
         let source = paths.resource("ssh_config");
         let target = paths.tmp.join("ssh_config");
         crate::fs::copy(&source, &target)?;
-        let version = CommandSpec::new("ssh")
+        let ssh = self.optional_tool(paths, "ssh").unwrap_or_else(|| PathBuf::from("ssh"));
+        let version = CommandSpec::new(ssh)
             .arg("-V")
             .run_capture_allow_fail()
             .map(|out| String::from_utf8_lossy(&out.stderr).to_string())
@@ -334,7 +335,8 @@ fn detect_live_session() -> bool {
 
 fn parse_openssh(text: &str) -> Option<(u32, u32)> {
     let start = text.find("OpenSSH_")? + "OpenSSH_".len();
-    let rest = &text[start..];
+    let rest = text[start..].trim_end();
+    let rest = rest.strip_prefix("for_Windows_").unwrap_or(rest);
     let mut parts = rest.split(['.', 'p', ' ']);
     let major = parts.next()?.parse().ok()?;
     let minor = parts.next()?.parse().ok()?;
@@ -396,6 +398,8 @@ mod tests {
 
     #[test]
     fn parses_openssh_versions() {
+        assert_eq!(parse_openssh("OpenSSH_for_Windows_9.5p1, LibreSSL"), Some((9, 5)));
+        assert_eq!(parse_openssh("OpenSSH_9.9\r\n"), Some((9, 9)));
         assert_eq!(parse_openssh("OpenSSH_9.6p1, OpenSSL"), Some((9, 6)));
         assert_eq!(parse_openssh("OpenSSH_7.1"), Some((7, 1)));
     }
