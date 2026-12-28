@@ -40,6 +40,37 @@ jobs:
           sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev
       - name: Test library
         run: cargo test --locked
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-libimobiledevice mingw-w64-ucrt-x86_64-libirecovery
+            mingw-w64-ucrt-x86_64-idevicerestore mingw-w64-ucrt-x86_64-ideviceinstaller
+            mingw-w64-ucrt-x86_64-libusbmuxd mingw-w64-ucrt-x86_64-libplist
+            mingw-w64-ucrt-x86_64-jq mingw-w64-ucrt-x86_64-aria2 openssh sshpass
+      - name: Collect the windows helpers
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: scripts/windows_tools.sh
+      - name: Check the staged Windows helpers
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: bin/windows/x86_64
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          foreach ($tool in 'ssh', 'sshpass', 'idevicerestore', 'irecovery', 'ideviceinfo', 'tsschecker') {
+            $version = $tool -in 'ssh', 'sshpass'
+            $flag = if ($version) { '-V' } else { '-h' }
+            Write-Host "Checking $tool.exe $flag"
+            & ".\$tool.exe" $flag
+            if ($LASTEXITCODE -lt 0 -or $LASTEXITCODE -ge 126 -or ($version -and $LASTEXITCODE -ne 0)) {
+              throw "$tool.exe exited with $LASTEXITCODE"
+            }
+          }
+          exit 0
       - name: Test window
         run: cargo test --locked --release
         working-directory: gui
@@ -54,20 +85,6 @@ jobs:
             echo "release tag $GITHUB_REF_NAME does not match version $version" >&2
             exit 1
           fi
-      - uses: msys2/setup-msys2@v2
-        if: runner.os == 'Windows'
-        with:
-          msystem: UCRT64
-          update: true
-          install: >-
-            mingw-w64-ucrt-x86_64-libimobiledevice mingw-w64-ucrt-x86_64-libirecovery
-            mingw-w64-ucrt-x86_64-idevicerestore mingw-w64-ucrt-x86_64-ideviceinstaller
-            mingw-w64-ucrt-x86_64-libusbmuxd mingw-w64-ucrt-x86_64-libplist
-            mingw-w64-ucrt-x86_64-jq mingw-w64-ucrt-x86_64-aria2 openssh sshpass
-      - name: Collect the windows helpers
-        if: runner.os == 'Windows'
-        shell: msys2 {0}
-        run: scripts/windows_tools.sh
       - name: Package
         shell: bash
         run: scripts/package.sh ${{ matrix.os }} ${{ matrix.arch }}

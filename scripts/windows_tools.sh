@@ -25,9 +25,21 @@ curl -sSfL --proto '=https' -o "$dest/tsschecker.exe" \
     https://github.com/1Conan/tsschecker/releases/download/450/tsschecker_win_x86_64.exe
 echo "b9818cc9e95db4cdc187cdbd1e4ed000172f03c4111d57465554c35187d5afb6  $dest/tsschecker.exe" | sha256sum -c -
 
-# dlls of the msys2 roots go next to the programs, windows supplies the rest
-ldd "$dest"/*.exe | awk '$3 ~ "^/(ucrt64|usr)/bin/" { print $3 }' | sort -u | while read -r dll; do
-    cp "$dll" "$dest/"
+# ldd can resolve imports against the running msys shell instead of the staged files
+queue=("$dest"/*.exe)
+for ((i = 0; i < ${#queue[@]}; i++)); do
+    imports=$(objdump -p "${queue[i]}" | awk '/DLL Name:/ {print $3}')
+    while IFS= read -r dll; do
+        [[ -n "$dll" && ! -f "$dest/$dll" ]] || continue
+        [[ "$dll" =~ ^[a-zA-Z0-9._+-]+[.][dD][lL][lL]$ ]] || { echo "unexpected import: $dll" >&2; exit 1; }
+        for dir in /ucrt64/bin /usr/bin; do
+            if [[ -f "$dir/$dll" ]]; then
+                cp "$dir/$dll" "$dest/"
+                queue+=("$dest/$dll")
+                break
+            fi
+        done
+    done <<< "$imports"
 done
 
 {
@@ -36,14 +48,4 @@ done
     pacman -Q | grep -E 'libimobiledevice|libirecovery|idevicerestore|ideviceinstaller|libusbmuxd|libplist|openssl|libzip|curl|jq|aria2|openssh|sshpass|msys2-runtime'
 } > "$dest/SOURCES.txt"
 
-# openssh exits with 255 for -h even when the binary loads correctly
-"$dest/ssh.exe" -V
-"$dest/sshpass.exe" -V
-
-for tool in idevicerestore irecovery ideviceinfo tsschecker; do
-    "$dest/$tool.exe" -h > /dev/null 2>&1 || status=$?
-    # reject shell launch errors and crashes even if help normally exits nonzero
-    [[ ${status:-0} -lt 126 ]] || { echo "$tool.exe does not start" >&2; exit 1; }
-    status=0
-done
 echo "$dest"
