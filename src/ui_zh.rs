@@ -32,6 +32,8 @@ pub fn translate(text: &str) -> &str {
         "Restore" => "从备份恢复",
         "Erase All Content and Settings" => "抹掉所有内容和设置",
         "Connect to SSH" => "连接 SSH",
+        "SSH password (leave empty for key authentication): " => "SSH 密码（留空使用密钥认证）：",
+        "* Check Apple Mobile Device Service or the configured usbmuxd endpoint" => "* 请检查 Apple Mobile Device Service 或配置的 usbmuxd 地址",
         "Mount Device" => "挂载设备",
         "Mount Device (Raw File System)" => "挂载设备文件系统",
         "Backup Encryption" => "备份加密",

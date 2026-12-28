@@ -9,6 +9,7 @@ pub struct Toolbox {
     pub dir: PathBuf,
     pub ssh_config: PathBuf,
     host: Host,
+    pub(crate) usbmuxd_port: Option<std::num::NonZeroU16>,
     lib_path: Option<std::ffi::OsString>,
 }
 
@@ -28,7 +29,7 @@ impl Toolbox {
         } else {
             None
         };
-        Ok(Self { dir, ssh_config, host: platform.host, lib_path })
+        Ok(Self { dir, ssh_config, host: platform.host, usbmuxd_port: None, lib_path })
     }
 
     pub fn path(&self, name: &str) -> Result<PathBuf> {
@@ -48,7 +49,13 @@ impl Toolbox {
     }
 
     pub fn command(&self, name: &str) -> Result<CommandSpec> {
-        Ok(self.wrap(CommandSpec::new(self.path(name)?)))
+        let mut cmd = self.wrap(CommandSpec::new(self.path(name)?));
+        if let Some(port) = self.usbmuxd_port {
+            if name == "iproxy" || (name.starts_with("idevice") && name != "idevicerestore") {
+                cmd = cmd.env("USBMUXD_SOCKET_ADDRESS", format!("127.0.0.1:{}", port));
+            }
+        }
+        Ok(cmd)
     }
 
     pub fn run(&self, name: &str, args: &[&str]) -> Result<()> {

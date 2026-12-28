@@ -17,6 +17,7 @@ pub struct Options {
     pub no_finder: bool,
     pub skip_verify: bool,
     pub disable_usbmuxd: bool,
+    pub usbmuxd_port: Option<std::num::NonZeroU16>,
     pub device_arg: DeviceArg,
     pub product: Option<String>,
     pub model: Option<String>,
@@ -52,6 +53,7 @@ impl Default for Options {
             no_finder: false,
             skip_verify: false,
             disable_usbmuxd: false,
+            usbmuxd_port: None,
             device_arg: DeviceArg::Auto,
             product: None,
             model: None,
@@ -89,6 +91,7 @@ pub fn parse(args: Vec<String>) -> Result<Options> {
         };
         match arg.as_str() {
             "--debug" => opts.debug = true,
+            "--usbmuxd-port" => set_usbmuxd_port(&mut opts, &value(&mut i, "--usbmuxd-port")?)?,
             "--disable-usbmuxd" => opts.disable_usbmuxd = true,
             "--lang" => set_language(&mut opts, &value(&mut i, "--lang")?)?,
             "--no-animation" => opts.no_animation = true,
@@ -137,7 +140,9 @@ pub fn parse(args: Vec<String>) -> Result<Options> {
             }
             "--run-as-root" => opts.run_as_root = true,
             other => {
-                if let Some(v) = other.strip_prefix("--lang=") {
+                if let Some(v) = other.strip_prefix("--usbmuxd-port=") {
+                    set_usbmuxd_port(&mut opts, v)?;
+                } else if let Some(v) = other.strip_prefix("--lang=") {
                     set_language(&mut opts, v)?;
                 } else if let Some(v) = other.strip_prefix("--build-id=") {
                     opts.build_id = Some(v.to_string());
@@ -167,7 +172,15 @@ pub fn parse(args: Vec<String>) -> Result<Options> {
         }
         i += 1;
     }
+    if opts.usbmuxd_port.is_some() && opts.device_arg != DeviceArg::Auto {
+        return Err(Error::new("--usbmuxd-port needs automatic device detection"));
+    }
     Ok(opts)
+}
+
+fn set_usbmuxd_port(opts: &mut Options, value: &str) -> Result<()> {
+    opts.usbmuxd_port = Some(value.parse().map_err(|_| Error::new("--usbmuxd-port expects 1 to 65535"))?);
+    Ok(())
 }
 
 fn set_language(opts: &mut Options, value: &str) -> Result<()> {
@@ -188,6 +201,16 @@ mod tests {
         assert_eq!(opts.ecid.as_deref(), Some("123"));
         assert!(opts.jailbreak);
         assert_eq!(opts.device_arg, DeviceArg::Entry);
+    }
+
+    #[test]
+    fn usbmuxd_port_requires_a_valid_port_and_detection() {
+        for value in ["0", "65536", "", "-1", "host:22"] {
+            assert!(parse(vec![format!("--usbmuxd-port={value}")]).is_err());
+        }
+        assert!(parse(vec!["--no-device".into(), "--usbmuxd-port=1".into()]).is_err());
+        let opts = parse(vec!["--usbmuxd-port".into(), "65535".into()]).unwrap();
+        assert_eq!(opts.usbmuxd_port.unwrap().get(), 65535);
     }
 
     #[test]

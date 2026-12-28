@@ -387,6 +387,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn windows_usb_errors_keep_the_cause_and_hide_device_ids() {
+        use crate::platform::Host::Windows;
+        let failure = no_device_error(Windows, Some(Err(Error::new("cannot start idevice_id"))));
+        assert_eq!(failure.message, "cannot start idevice_id");
+        let empty = no_device_error(Windows, Some(Ok("\r\n".into()))).to_string();
+        assert!(!empty.contains("trusted"));
+        let locked = no_device_error(Windows, Some(Ok("device-id".into()))).to_string();
+        assert!(locked.contains("trusted"));
+        assert!(!locked.contains("device-id"));
+        assert!(!locked.contains("Linux"));
+    }
+
+    #[test]
     fn maps_processors() {
         assert_eq!(proc_for("iPhone1,1"), 1);
         assert_eq!(proc_for("iPhone3,3"), 4);
@@ -525,6 +538,14 @@ impl<'a> Detect<'a> {
         } else if let Ok(text) = self.tools.ideviceinfo(&[]) {
             device.mode = Mode::Normal;
             fields = parse_fields(&text);
+        } else if let Some(port) = self.tools.usbmuxd_port {
+            // irecovery only sees local USB devices, never the forwarded endpoint
+            let ids = self.tools.capture("idevice_id", &["-l"])?;
+            if ids.trim().is_empty() {
+                return Err(Error::new(format!("no device on usbmuxd port {}", port)));
+            }
+            return Err(Error::new("cannot read the device over usbmuxd")
+                .hint("* Make sure the device is trusted and unlocked"));
         } else {
             crate::ui::log("Finding device in Recovery/DFU mode...");
             let text = self.tools.capture("irecovery", &["-q"]).unwrap_or_default();
@@ -535,7 +556,13 @@ impl<'a> Detect<'a> {
             device.mode = Mode::Dfu;
         }
         if device.mode == Mode::None {
-            return Err(no_device_error());
+            let host = self.platform.host;
+            let usb = if host == crate::platform::Host::Windows {
+                Some(self.tools.capture("idevice_id", &["-l"]))
+            } else {
+                None
+            };
+            return Err(no_device_error(host, usb));
         }
 
         device.product = field(&fields, "PRODUCT")
@@ -705,11 +732,17 @@ impl<'a> Detect<'a> {
     }
 }
 
-fn no_device_error() -> Error {
-    Error::new("no device found, connect the iOS device to proceed")
-        .hint("* Make sure the device is trusted and unlocked")
-        .hint("* On Linux check that usbmuxd is running")
-        .hint("* Try another USB port or cable, then restart the computer")
+fn no_device_error(host: crate::platform::Host, usb: Option<Result<String>>) -> Error {
+    let mut error = Error::new("no device found, connect the iOS device to proceed");
+    match usb {
+        Some(Err(err)) => return err.hint("* Check Apple Mobile Device Service or the configured usbmuxd endpoint"),
+        Some(Ok(ids)) if ids.trim().is_empty() => {}
+        _ => error = error.hint("* Make sure the device is trusted and unlocked"),
+    }
+    if host == crate::platform::Host::Linux {
+        error = error.hint("* On Linux check that usbmuxd is running");
+    }
+    error.hint("* Try another USB port or cable, then restart the computer")
 }
 
 pub fn pairing_info(tools: &crate::tools::Toolbox, device: &mut Device) -> Result<()> {

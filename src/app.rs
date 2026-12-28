@@ -30,10 +30,15 @@ pub fn run(opts: Options) -> Result<()> {
     let _scratch = Scratch(&paths);
     let host = Platform::detect()?;
     ui::log(&format!("Running on platform: {}", host.display()));
-    let tools = Toolbox::new(&paths, &host)?;
+    let mut tools = Toolbox::new(&paths, &host)?;
+    tools.usbmuxd_port = opts.usbmuxd_port;
+    if let Some(port) = tools.usbmuxd_port {
+        ui::log(&format!("usbmuxd: 127.0.0.1:{}", port));
+    }
     platform::set_keep_finder_stopped(opts.no_finder);
     let _finder = platform::pause_finder(&host);
-    let _muxd = crate::usbmuxd::start(&paths, &host, opts.disable_usbmuxd || opts.device_arg == DeviceArg::None)?;
+    let skip_daemon = opts.disable_usbmuxd || tools.usbmuxd_port.is_some() || opts.device_arg == DeviceArg::None;
+    let _muxd = crate::usbmuxd::start(&paths, &host, skip_daemon)?;
     let Some(device) = find_device(&paths, &host, &tools, &opts)? else {
         return Ok(());
     };

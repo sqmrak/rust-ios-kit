@@ -86,6 +86,9 @@ impl<'a> Session<'a> {
                 items.push("Pair Device");
             }
             items.push("Exit");
+            if self.tools.usbmuxd_port.is_some() {
+                items.retain(|item| matches!(*item, "App Management" | "Data Management" | "Pair Device" | "Misc Utilities" | "Exit"));
+            }
             let choice = self.select("Main Menu", &items)?;
             if items[choice] == "Exit" {
                 back = true;
@@ -563,6 +566,9 @@ impl<'a> Session<'a> {
                 items.push("Backup Encryption");
             }
             items.push("Go Back");
+            if self.tools.usbmuxd_port.is_some() && self.device.mode == Mode::None {
+                items.retain(|item| matches!(*item, "Connect to SSH" | "Mount Device" | "Mount Device (Raw File System)" | "Go Back"));
+            }
             let choice = self.select("Data Management", &items)?;
             let result = match items[choice] {
                 "Backup" => actions::backup(self.paths, self.tools, &self.device).map(|p| {
@@ -736,6 +742,9 @@ impl<'a> Session<'a> {
                 items.push("Exit Recovery Mode");
             }
             items.extend(["IPSW Downloader", "(Re-)Install Dependencies", "Go Back"]);
+            if self.tools.usbmuxd_port.is_some() {
+                items.retain(|item| matches!(*item, "Export Device Info" | "Export Battery Info" | "Pair Device" | "IPSW Downloader" | "Go Back"));
+            }
             let choice = self.select("Misc Utilities", &items)?;
             let result = match items[choice] {
                 "Export Device Info" => actions::export_info(self.paths, self.tools, &self.device).map(|_| ()),

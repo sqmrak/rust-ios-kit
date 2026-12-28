@@ -32,6 +32,8 @@ pub fn translate(text: &str) -> &str {
         "Restore" => "Восстановить из копии",
         "Erase All Content and Settings" => "Стереть контент и настройки",
         "Connect to SSH" => "Подключиться по SSH",
+        "SSH password (leave empty for key authentication): " => "Пароль SSH (оставьте пустым для входа по ключу): ",
+        "* Check Apple Mobile Device Service or the configured usbmuxd endpoint" => "* Проверьте службу Apple Mobile Device Service или настроенный адрес usbmuxd",
         "Mount Device" => "Смонтировать медиа устройства",
         "Mount Device (Raw File System)" => "Смонтировать файловую систему устройства",
         "Backup Encryption" => "Шифрование резервных копий",
