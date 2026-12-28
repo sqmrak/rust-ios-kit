@@ -131,6 +131,77 @@ fn menus_without_a_device() {
         assert_eq!(commands[0].program, sshfs);
         assert_eq!(commands[0].args, ["-f", "-p", "22", "root@[2001:db8::1]:/var/mobile/Media",
             dir.canonicalize().unwrap().join("mount").to_str().unwrap()]);
+        drop(commands);
+
+        let platform = rik::platform::Platform::detect().unwrap();
+        let bin = dir.join("bin");
+        env::set_var("RIK_BIN", &bin);
+        let helpers = match platform.host {
+            rik::platform::Host::Linux => bin.join("linux").join(&platform.arch),
+            _ => bin.join("macos"),
+        };
+        fs::create_dir_all(&helpers).unwrap();
+        // an msys2 aria2c on PATH may need an OpenSSL provider outside the zip
+        let mut windows = platform.clone();
+        windows.host = rik::platform::Host::Windows;
+        let paths = rik::config::Paths::discover().unwrap();
+        let bundled = windows.tool_dir(&paths).unwrap().join("aria2c.exe");
+        fs::create_dir_all(bundled.parent().unwrap()).unwrap();
+        fs::copy(&sshfs, &bundled).unwrap();
+        fs::copy(&sshfs, dir.join("aria2c")).unwrap();
+        let dest = dir.join("test download.ipsw");
+        assert!(rik::ipsw::download(&paths, &windows, "http://127.0.0.1/test", &dest).is_err());
+        assert_eq!(script.commands.lock().unwrap().pop().unwrap().program, bundled);
+
+        // stop before the erase prompt when a required archive cannot be read
+        paths.ensure_layout().unwrap();
+        let tools = rik::tools::Toolbox::new(&paths, &platform).unwrap();
+        let device = Device {
+            product: "iPhone3,1".into(),
+            mode: rik::device::Mode::Recovery,
+            ..Device::default()
+        };
+        let options = rik::options::parse(vec!["--lang=en".into(), "--activation-records".into()]).unwrap();
+        script.answers.lock().unwrap().extend(["Restore/Downgrade", "Latest iOS (7.1.2)", "Exit"]);
+        rik::ui::set_language(options.language);
+        rik::menu::run(&paths, &platform, &tools, device, &options).unwrap();
+        let errors = script.errors.lock().unwrap();
+        let last = errors.last().unwrap();
+        assert!(last.contains("Activation Records Option") && last.contains("OpenSSH"));
+        assert!(!last.contains("Disable Baseband Update"));
+        drop(errors);
+
+        let info = helpers.join("ideviceinfo");
+        fs::write(&info, r#"#!/usr/bin/env bash
+set -euo pipefail
+[[ $USBMUXD_SOCKET_ADDRESS == 127.0.0.1:19999 ]]
+printf '%s\n' 'ProductType: iPhone5,2' 'ProductVersion: 10.3.4' 'HardwareModel: N42AP' \
+    'BuildVersion: 14G61' 'UniqueDeviceID: test-id' 'UniqueChipID: 1234' 'SerialNumber: test'
+"#).unwrap();
+        fs::write(helpers.join("idevicepair"), "#!/bin/sh\nexit 1\n").unwrap();
+        script.menus.lock().unwrap().clear();
+        script.answers.lock().unwrap().extend(["Pair Device", "Misc Utilities", "Go Back", "Exit"]);
+        let opts = rik::options::parse(vec!["--usbmuxd-port=19999".into()]).unwrap();
+        rik::app::run(opts.clone()).unwrap();
+        let commands = script.commands.lock().unwrap();
+        let pair = commands.last().unwrap();
+        assert_eq!(pair.program, helpers.join("idevicepair"));
+        assert!(pair.env.iter().any(|(k, v)| k == "USBMUXD_SOCKET_ADDRESS" && v == "127.0.0.1:19999"));
+        drop(commands);
+        let menus = script.menus.lock().unwrap();
+        assert!(menus[0].1.iter().any(|item| item == "Data Management"));
+        assert!(!menus[0].1.iter().any(|item| item == "Restore/Downgrade"));
+        assert!(!menus[1].1.iter().any(|item| item == "Enter Recovery Mode"));
+        drop(menus);
+
+        fs::write(info, "#!/bin/sh\nexit 1\n").unwrap();
+        fs::write(helpers.join("idevice_id"), "#!/bin/sh\nexit 0\n").unwrap();
+        let marker = dir.join("queried-recovery");
+        fs::write(helpers.join("irecovery"), "#!/usr/bin/env bash\nset -euo pipefail\ntouch \"$RIK_ROOT/queried-recovery\"\n").unwrap();
+        script.answers.lock().unwrap().push_back("Exit");
+        rik::app::run(opts).unwrap();
+        assert!(!marker.exists());
+        assert_eq!(script.errors.lock().unwrap().last().unwrap(), "no device on usbmuxd port 19999");
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
