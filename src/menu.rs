@@ -553,9 +553,7 @@ impl<'a> Session<'a> {
     fn data_menu(&mut self) -> Result<()> {
         loop {
             let mut items = vec!["Backup", "Restore", "Erase All Content and Settings", "Connect to SSH"];
-            if self.platform.host != crate::platform::Host::Windows
-                && matches!(self.device.mode, Mode::Normal | Mode::None)
-            {
+            if matches!(self.device.mode, Mode::Normal | Mode::None) {
                 items.extend(["Mount Device", "Mount Device (Raw File System)"]);
             }
             if self.device.mode == Mode::Normal && self.device.version_major() <= 10 {

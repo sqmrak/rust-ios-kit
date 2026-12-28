@@ -206,7 +206,43 @@ pub fn ssh(paths: &Paths, tools: &Toolbox, device: &Device) -> Result<()> {
     command.run_streamed()
 }
 
-pub fn mount_device(paths: &Paths, tools: &Toolbox, device: &Device, raw: bool) -> Result<()> {
+#[cfg(any(windows, test))]
+fn mount_drive(used: u32) -> Result<PathBuf> {
+    (b'D'..=b'Z').rev()
+        .find(|letter| used & (1 << (letter - b'A')) == 0)
+        .map(|letter| PathBuf::from(format!("{}:", letter as char)))
+        .ok_or_else(|| Error::new("no free drive letter for SSHFS"))
+}
+
+#[cfg(windows)]
+fn mount_target(_paths: &Paths) -> Result<(CommandSpec, PathBuf)> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetLogicalDrives() -> u32;
+    }
+    let sshfs = std::env::var_os("ProgramFiles")
+        .map(|dir| PathBuf::from(dir).join("SSHFS-Win/bin/sshfs.exe"))
+        .filter(|path| path.is_file())
+        .or_else(|| shell::which("sshfs"))
+        .ok_or_else(|| Error::new("install WinFsp and SSHFS-Win to mount a device"))?;
+    // probing drive roots can block on disconnected network shares
+    let used = unsafe { GetLogicalDrives() };
+    if used == 0 {
+        return Err(Error::new(format!("cannot list drives: {}", std::io::Error::last_os_error())));
+    }
+    let mount = mount_drive(used)?;
+    let password = crate::ui::read_password("SSH password (leave empty for key authentication): ")?;
+    let mut cmd = CommandSpec::new(sshfs).args(["-o", "ssh_command=/usr/bin/ssh.exe", "-o", "StrictHostKeyChecking=yes"]);
+    if password.is_empty() {
+        cmd = cmd.args(["-o", "BatchMode=yes"]);
+    } else {
+        cmd = cmd.args(["-o", "password_stdin"]).input(format!("{}\n", password));
+    }
+    Ok((cmd, mount))
+}
+
+#[cfg(not(windows))]
+fn mount_target(paths: &Paths) -> Result<(CommandSpec, PathBuf)> {
     let sshfs = shell::which("sshfs").ok_or_else(|| Error::new("sshfs is not installed")
         .hint("* Install an SSHFS client for your host and add it to PATH"))?;
     let mount = paths.root.join("mount");
@@ -214,7 +250,11 @@ pub fn mount_device(paths: &Paths, tools: &Toolbox, device: &Device, raw: bool) 
     if !fs::list_dir(&mount)?.is_empty() {
         return Err(Error::new(format!("the mount directory is not empty: {}", mount.display())));
     }
+    Ok((CommandSpec::new(sshfs), mount))
+}
 
+pub fn mount_device(paths: &Paths, tools: &Toolbox, device: &Device, raw: bool) -> Result<()> {
+    let (command, mount) = mount_target(paths)?;
     let (host, port, _forward) = if device.mode == Mode::None {
         let address = crate::ui::read_line("Enter the IP address of the device: ")?;
         let address: std::net::IpAddr = address.trim().parse()
@@ -232,7 +272,7 @@ pub fn mount_device(paths: &Paths, tools: &Toolbox, device: &Device, raw: bool) 
     let user = if device.version_major() >= 15 { "mobile" } else { "root" };
     let remote = if raw { "/" } else { "/var/mobile/Media" };
     crate::ui::log(&format!("Mounting {} at {}. Press Stop to unmount.", remote, mount.display()));
-    CommandSpec::new(sshfs)
+    command
         .arg("-f")
         .arg("-p")
         .arg(port.to_string())
@@ -351,6 +391,14 @@ pub fn activate_state(tools: &Toolbox) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mount_skips_assigned_drives() {
+        assert_eq!(mount_drive(4).unwrap(), Path::new("Z:"));
+        assert_eq!(mount_drive(1 << 25).unwrap(), Path::new("Y:"));
+        assert_eq!(mount_drive(!(1 << 3)).unwrap(), Path::new("D:"));
+        assert!(mount_drive(!7).is_err());
+    }
 
     #[test]
     fn backups_are_sorted() {
