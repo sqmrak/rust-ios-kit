@@ -52,6 +52,11 @@ for ((i = 0; i < ${#queue[@]}; i++)); do
                 break
             fi
         done
+        # an msys or mingw library that is nowhere would only show up on the user's machine
+        if [[ ! -f "$dest/$dll" && "$dll" =~ ^(msys-|lib) ]]; then
+            echo "missing $dll, needed by ${queue[i]##*/}" >&2
+            exit 1
+        fi
     done <<< "$imports"
 done
 
