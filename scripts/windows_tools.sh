@@ -36,9 +36,13 @@ done
     pacman -Q | grep -E 'libimobiledevice|libirecovery|idevicerestore|ideviceinstaller|libusbmuxd|libplist|openssl|libzip|curl|jq|aria2|openssh|sshpass|msys2-runtime'
 } > "$dest/SOURCES.txt"
 
-for tool in idevicerestore irecovery ideviceinfo ssh sshpass tsschecker; do
+# openssh exits with 255 for -h even when the binary loads correctly
+"$dest/ssh.exe" -V
+"$dest/sshpass.exe" -V
+
+for tool in idevicerestore irecovery ideviceinfo tsschecker; do
     "$dest/$tool.exe" -h > /dev/null 2>&1 || status=$?
-    # help exits with various codes, 126 and above mean the program did not start
+    # reject shell launch errors and crashes even if help normally exits nonzero
     [[ ${status:-0} -lt 126 ]] || { echo "$tool.exe does not start" >&2; exit 1; }
     status=0
 done
