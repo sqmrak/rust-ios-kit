@@ -128,7 +128,8 @@ impl<'a> Session<'a> {
             "Restore/Downgrade" => self.restore_menu()?,
             "Jailbreak Device" => self.jailbreak()?,
             "Save SHSH Blobs" => self.shsh_menu()?,
-            "Sideload IPA" | "App Management" => self.app_menu()?,
+            "Sideload IPA" => self.sideload_menu()?,
+            "App Management" => self.app_menu()?,
             "Data Management" => self.data_menu()?,
             "Useful Utilities" => self.useful_menu()?,
             "Misc Utilities" => self.misc_menu()?,
@@ -566,6 +567,62 @@ impl<'a> Session<'a> {
             }
             ui::pause()?;
         }
+    }
+
+    fn sideload_menu(&mut self) -> Result<()> {
+        loop {
+            let items = ["Install IPA using Plumesign", "Manage Plumesign Accounts", "Go Back"];
+            let result = match self.select("Sideload IPA", &items)? {
+                0 => actions::choose_ipa()
+                    .and_then(|ipa| crate::plumesign::sideload(self.paths, self.platform, self.tools, &self.device, &ipa)),
+                1 => {
+                    self.plumesign_accounts()?;
+                    continue;
+                }
+                _ => return Ok(()),
+            };
+            if let Err(error) = result {
+                ui::report(&error);
+            }
+            ui::pause()?;
+        }
+    }
+
+    fn plumesign_accounts(&self) -> Result<()> {
+        loop {
+            let items = ["Add Account", "Select Account", "Remove Account", "Go Back"];
+            let choice = self.select("Manage Plumesign Accounts", &items)?;
+            if choice > 2 {
+                return Ok(());
+            }
+            let result = match choice {
+                0 => crate::plumesign::login(self.paths, self.platform),
+                _ => self.pick_account(choice == 2),
+            };
+            if let Err(error) = result {
+                ui::report(&error);
+            }
+            ui::pause()?;
+        }
+    }
+
+    fn pick_account(&self, remove: bool) -> Result<()> {
+        let accounts = crate::plumesign::accounts(self.paths, self.platform)?;
+        if accounts.is_empty() {
+            return Err(Error::new("there are no saved accounts, add one first"));
+        }
+        let mut items: Vec<&str> = accounts.iter().map(|account| account.email.as_str()).collect();
+        items.push("Go Back");
+        let details: Vec<String> = accounts.iter().filter(|a| a.selected).map(|a| a.email.clone()).collect();
+        let choice = ui::select_menu("Select Account", &details, &items)?;
+        let Some(account) = accounts.get(choice) else {
+            return Ok(());
+        };
+        crate::plumesign::switch(self.paths, self.platform, &account.email)?;
+        if remove {
+            crate::plumesign::logout(self.paths, self.platform)?;
+        }
+        Ok(())
     }
 
     fn data_menu(&mut self) -> Result<()> {

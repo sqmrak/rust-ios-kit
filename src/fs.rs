@@ -72,10 +72,21 @@ pub fn list_dir(path: &Path) -> Result<Vec<PathBuf>> {
 
 #[cfg(not(windows))]
 pub fn sha1(path: &Path) -> Result<String> {
-    let program = if cfg!(target_os = "macos") { "shasum" } else { "sha1sum" };
+    digest(path, 1)
+}
+
+#[cfg(not(windows))]
+pub fn sha256(path: &Path) -> Result<String> {
+    digest(path, 256)
+}
+
+#[cfg(not(windows))]
+fn digest(path: &Path, bits: u32) -> Result<String> {
+    let linux = if bits == 1 { "sha1sum" } else { "sha256sum" };
+    let program = if cfg!(target_os = "macos") { "shasum" } else { linux };
     let mut cmd = Command::new(program);
     if cfg!(target_os = "macos") {
-        cmd.arg("-a").arg("1");
+        cmd.arg("-a").arg(bits.to_string());
     }
     // stdin keeps filenames out of option parsing and checksum output
     let file = fs::File::open(path).map_err(|e| Error::io(path, "open the file for hashing", e))?;
@@ -100,21 +111,31 @@ pub fn sha1(path: &Path) -> Result<String> {
 
 #[cfg(windows)]
 pub fn sha1(path: &Path) -> Result<String> {
+    digest(path, "SHA1", 40)
+}
+
+#[cfg(windows)]
+pub fn sha256(path: &Path) -> Result<String> {
+    digest(path, "SHA256", 64)
+}
+
+#[cfg(windows)]
+fn digest(path: &Path, algorithm: &str, length: usize) -> Result<String> {
     let path = std::path::absolute(path).map_err(|e| Error::io(path, "resolve the file", e))?;
     let output = crate::shell::CommandSpec::new("certutil.exe")
         .arg("-hashfile")
         .arg(&path)
-        .arg("SHA1")
+        .arg(algorithm)
         .run_capture()?;
     // certutil localizes its messages, so parse only the digest line
     String::from_utf8_lossy(&output)
         .lines()
         .find_map(|line| {
             let hash: String = line.chars().filter(|c| !c.is_ascii_whitespace()).collect();
-            (hash.len() == 40 && hash.bytes().all(|c| c.is_ascii_hexdigit()))
+            (hash.len() == length && hash.bytes().all(|c| c.is_ascii_hexdigit()))
                 .then(|| hash.to_ascii_lowercase())
         })
-        .ok_or_else(|| Error::new(format!("certutil printed no SHA-1 digest for {}", path.display())))
+        .ok_or_else(|| Error::new(format!("certutil printed no {algorithm} digest for {}", path.display())))
 }
 
 pub fn verify_sha1(path: &Path, expected: &str) -> Result<()> {

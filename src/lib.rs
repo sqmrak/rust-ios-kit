@@ -19,6 +19,7 @@ pub mod kurouta;
 pub mod menu;
 pub mod payloads;
 pub mod platform;
+pub mod plumesign;
 pub mod plist;
 pub mod ramdisk;
 pub mod ramdisk32;
