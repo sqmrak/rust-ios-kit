@@ -1,0 +1,17 @@
+<plist>
+<dict>
+    <key>FilesystemJailbreak</key>
+    <false/>
+    <key>needPref</key>
+    <true/>
+    <key>iBootPatches</key>
+    <dict>
+        <key>debugEnabled</key>
+        <false/>
+        <key>bootArgsInjection</key>
+        <false/>
+        <key>bootArgsString</key>
+        <string>pio-error=0</string>
+    </dict>
+</dict>
+</plist>

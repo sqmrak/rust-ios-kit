@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=rust-ios-kit
+GenericName=Restore tool for legacy ios devices
+Comment=restore, downgrade and manage older ios devices
+Exec=@BIN@
+Icon=rust-ios-kit
+Terminal=false
+Categories=Utility;
+Keywords=ios;ipsw;restore;downgrade;
+StartupWMClass=rust-ios-kit

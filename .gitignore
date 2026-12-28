@@ -1,0 +1,14 @@
+/target/
+/gui/target/
+/dist/
+/bin/windows/x86_64/
+/bin/windows/arm64/
+/saved/
+/mount/
+/tmp*/
+*.ipsw
+/*.shsh
+/*.shsh2
+*.log
+.DS_Store
+__pycache__/

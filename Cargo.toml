@@ -1,0 +1,25 @@
+[package]
+name = "rust-ios-kit"
+version = "0.1.0"
+edition = "2021"
+build = "scripts/windows_icon.rs"
+description = "legacy ios restore, downgrade, jailbreak and ramdisk tool"
+license-file = "LICENSE"
+
+[lib]
+name = "rik"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rust-ios-kit"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[dependencies]
+crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
+unicode-width = "0.2"

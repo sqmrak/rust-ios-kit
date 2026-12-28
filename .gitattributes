@@ -1,0 +1,2 @@
+# resources and helpers are binary inputs, a checkout must not rewrite line endings
+* -text
