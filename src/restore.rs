@@ -216,6 +216,26 @@ fn ipsw_major(path: &Path) -> Option<u32> {
     path.file_name()?.to_str()?.split('_').nth(1)?.split('.').next()?.parse().ok()
 }
 
+// futurerestore 194 for windows predates rsep, so leaving --no-rsep out keeps the same restore
+// any other option it lacks changes what the restore does and has to stop it
+fn known_options(args: Vec<String>, help: &str) -> Result<Vec<String>> {
+    if !help.contains("--latest-sep") {
+        return Err(Error::new("could not read the options of futurerestore"));
+    }
+    let mut kept = Vec::new();
+    for arg in args {
+        if arg.starts_with("--") && !help.contains(&arg) {
+            if arg == "--no-rsep" {
+                continue;
+            }
+            return Err(Error::new(format!("this futurerestore build has no {arg} option"))
+                .hint("* Put a newer futurerestore.exe into the helper folder"));
+        }
+        kept.push(arg);
+    }
+    Ok(kept)
+}
+
 pub fn restore_futurerestore(
     paths: &Paths,
     platform: &Platform,
@@ -257,6 +277,12 @@ pub fn restore_futurerestore(
         if !arg.is_empty() {
             args.push(arg.clone());
         }
+    }
+    if platform.host == crate::platform::Host::Windows {
+        // usage is printed with a failing status by some builds
+        let out = tools.command("futurerestore")?.arg("--help").run_capture_allow_fail()?;
+        let help = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+        args = known_options(args, &help)?;
     }
     args.extend(["-t".into(), shsh.display().to_string(), ipsw.display().to_string()]);
     crate::ui::log(&format!("Running futurerestore with command: futurerestore {}", args.join(" ")));
@@ -663,6 +689,16 @@ pub fn run_bundled(paths: &Paths, name: &str, args: &[&str]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_old_futurerestore_loses_only_the_rsep_switch() {
+        let help = "  -t, --apticket\n  --latest-sep\n  --no-baseband\n";
+        let list = |args: &[&str]| args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+        let kept = super::known_options(list(&["--latest-sep", "--no-rsep", "-t", "x"]), help).unwrap();
+        assert_eq!(kept, list(&["--latest-sep", "-t", "x"]));
+        assert!(super::known_options(list(&["--use-pwndfu"]), help).is_err());
+        assert!(super::known_options(list(&["--latest-sep"]), "").is_err());
+    }
+
     use super::*;
 
     #[test]
