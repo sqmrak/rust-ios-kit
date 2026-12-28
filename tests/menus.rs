@@ -130,7 +130,7 @@ fn menus_without_a_device() {
         assert_eq!(commands.len(), 1);
         assert_eq!(commands[0].program, sshfs);
         assert_eq!(commands[0].args, ["-f", "-p", "22", "root@[2001:db8::1]:/var/mobile/Media",
-            dir.join("mount").to_str().unwrap()]);
+            dir.canonicalize().unwrap().join("mount").to_str().unwrap()]);
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
