@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "rust-ios-kit"
-version = "1.0.0-stable"
+version = "1.0.1-stable"

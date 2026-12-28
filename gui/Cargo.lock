@@ -1895,11 +1895,11 @@ dependencies = [
 
 [[package]]
 name = "rust-ios-kit"
-version = "1.0.0-stable"
+version = "1.0.1-stable"
 
 [[package]]
 name = "rust-ios-kit-gui"
-version = "1.0.0-stable"
+version = "1.0.1-stable"
 dependencies = [
  "eframe",
  "image",
