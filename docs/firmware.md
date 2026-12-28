@@ -32,6 +32,20 @@ renaming the archive cannot change its target.
 custom image, baseband and activation record choices. the 64-bit menu
 has ticket and DFU options. these switches are separate from `gui.conf`.
 
+**DRA v6 (any iOS)** appears for the iPad 2 (iPad2,1 to iPad2,3), iPhone 4S
+and iPod touch 4. it builds an image of the chosen version over a base
+system, iOS 6.1.3 on A5 and 6.1.6 on the iPod touch 4, and restores it with
+a ticket of that base. the range is 4.3 to 9.3.x, from 5.0 on the iPhone 4S
+and up to 6.1.x on the iPod touch 4. [powder.rs](../src/powder.rs) holds it.
+
+A12 and A13 devices offer **Tethered Restore** for 14.0 to 16.6.1, from 13.4
+on A13. it needs a usbliter8 board, the target IPSW and the newest signed
+IPSW as the base. the boot files go to `saved/<product>/boot_<version>_<build>/`
+and **Just Boot** needs them after every restart.
+
+with **Jailbreak Option** on, the Apple TV 2 and 3 get a jailbroken image for
+iOS 5 to 8, except 7.1.2 on the Apple TV 2.
+
 before confirming an erase, check the version, build, local path and ECID
 shown in the review. **Data Management → Restore** is a different operation.
 it reads a backup made by `idevicebackup2`.
