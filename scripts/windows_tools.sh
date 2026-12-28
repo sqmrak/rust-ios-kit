@@ -36,6 +36,8 @@ curl -sSfL --proto '=https' -o "$dest/tsschecker.exe" \
     https://github.com/1Conan/tsschecker/releases/download/450/tsschecker_win_x86_64.exe
 echo "b9818cc9e95db4cdc187cdbd1e4ed000172f03c4111d57465554c35187d5afb6  $dest/tsschecker.exe" | sha256sum -c -
 
+"$root/scripts/windows_firmware_tools.sh" "$dest"
+
 # ldd can resolve imports against the running msys shell instead of the staged files
 queue=("$dest"/*.exe)
 for ((i = 0; i < ${#queue[@]}; i++)); do
@@ -56,8 +58,10 @@ done
 {
     echo "helpers built by msys2 (https://packages.msys2.org) and by 1Conan/tsschecker release 450"
     echo "$aria https://github.com/aria2/aria2/releases/tag/release-1.37.0"
+    echo "xpwn and powdersn0w tools by the daibutsuCFW and powdersn0w_pub releases, futurerestore release 194"
+    echo "patchers, img4, pzb and gaster are built from the commits in scripts/windows_firmware_tools.sh"
     echo "package sources and licenses are published next to each package"
-    pacman -Q | grep -E 'libimobiledevice|libirecovery|idevicerestore|ideviceinstaller|libusbmuxd|libplist|openssl|libzip|curl|jq|openssh|sshpass|msys2-runtime'
+    pacman -Q | grep -E 'libimobiledevice|libirecovery|idevicerestore|ideviceinstaller|libusbmuxd|libplist|openssl|libzip|curl|jq|libusb|openssh|sshpass|msys2-runtime'
 } > "$dest/SOURCES.txt"
 
 echo "$dest"

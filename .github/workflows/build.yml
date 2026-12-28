@@ -51,6 +51,8 @@ jobs:
             mingw-w64-ucrt-x86_64-idevicerestore mingw-w64-ucrt-x86_64-ideviceinstaller
             mingw-w64-ucrt-x86_64-libusbmuxd mingw-w64-ucrt-x86_64-libplist
             mingw-w64-ucrt-x86_64-jq unzip openssh sshpass
+            git gcc vim openssl-devel libbz2-devel libcurl-devel zlib-devel
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-openssl
       - name: Collect the windows helpers
         if: runner.os == 'Windows'
         shell: msys2 {0}
@@ -61,7 +63,8 @@ jobs:
         working-directory: bin/windows/x86_64
         run: |
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          foreach ($tool in 'ssh', 'sshpass', 'idevicerestore', 'irecovery', 'ideviceinfo', 'idevice_id', 'iproxy', 'tsschecker') {
+          foreach ($tool in 'ssh', 'sshpass', 'idevicerestore', 'irecovery', 'ideviceinfo', 'idevice_id', 'iproxy', 'tsschecker',
+                             'xpwntool', 'ipsw', 'hfsplus', 'powdersn0w', 'img4', 'pzb', 'gaster', 'futurerestore', 'iBoot32Patcher') {
             $version = $tool -in 'ssh', 'sshpass'
             $flag = if ($version) { '-V' } else { '-h' }
             Write-Host "Checking $tool.exe $flag"
