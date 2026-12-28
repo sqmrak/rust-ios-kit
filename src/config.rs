@@ -72,6 +72,7 @@ fn detect_assets() -> Result<PathBuf> {
         return Ok(cwd);
     }
     let exe = env::current_exe().map_err(|e| Error::new(format!("cannot locate the executable: {}", e)))?;
+    #[cfg(not(windows))]
     let exe = exe.canonicalize().unwrap_or(exe);
     if let Some(dir) = exe.parent() {
         // next to the binary in the archives, Contents/Resources in a macOS app, share/ in a prefix
