@@ -37,6 +37,29 @@ pub fn prepare(paths: &Paths, platform: &Platform) -> Result<std::path::PathBuf>
     Ok(dir)
 }
 
+// a custom image of the apple tv 2 and 3 can be jailbroken on 5.x to 8.x, the latest release of
+// the second generation is left out as the original script leaves it
+pub fn can_jailbreak_image(product: &str, version: &str) -> bool {
+    let apple_tv = product.starts_with("AppleTV2,") || product.starts_with("AppleTV3,");
+    let major = version.split('.').next().and_then(|part| part.parse::<u32>().ok()).unwrap_or(0);
+    apple_tv && (5..=8).contains(&major) && !(product == "AppleTV2,1" && version == "7.1.2")
+}
+
+// the archives added to a custom image, from the atv folder and from resources/jailbreak
+pub fn image_payloads(version: &str) -> (Vec<&'static str>, Vec<&'static str>) {
+    let mut own = vec!["atv-bootstrap.tar", "atv-setup.tar"];
+    let mut shared = Vec::new();
+    if version.starts_with("8.") {
+        own.push("atv-etason.tar");
+        shared.push("fstab8.tar");
+    } else if version.starts_with("6.") {
+        own.push("atv-p0sixspwn.tar");
+        shared.push("fstab_rw.tar");
+    }
+    shared.extend(["sshdeb.tar", "openssh.tar.gz", "openssl.tar.gz"]);
+    (own, shared)
+}
+
 // the untether and the extras for the two tvos builds the ramdisk can jailbreak
 pub fn untether_for(build: &str) -> Option<&'static str> {
     match build {
@@ -82,4 +105,21 @@ pub fn jailbreak(paths: &Paths, platform: &Platform, remote: &Remote<'_>, versio
     }
     crate::ui::log("Done. The device should reboot now");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_jailbreak_versions_and_untethers() {
+        assert!(can_jailbreak_image("AppleTV3,2", "8.4.4"));
+        assert!(can_jailbreak_image("AppleTV2,1", "6.1.4"));
+        assert!(!can_jailbreak_image("AppleTV2,1", "7.1.2"));
+        assert!(!can_jailbreak_image("AppleTV2,1", "4.4.4"));
+        assert!(!can_jailbreak_image("AppleTV5,3", "8.4.4"));
+        assert!(image_payloads("8.4.4").0.contains(&"atv-etason.tar"));
+        assert!(image_payloads("6.1.4").1.contains(&"fstab_rw.tar"));
+        assert_eq!(image_payloads("7.1").0, ["atv-bootstrap.tar", "atv-setup.tar"]);
+    }
 }

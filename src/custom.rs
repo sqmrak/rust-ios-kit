@@ -40,7 +40,9 @@ const FALLBACK_ROOT_SIZE: u32 = 1000;
 const SYSTEM_PARTITION: &str = "500";
 
 fn needs_custom_image(request: &Request<'_>) -> bool {
-    let jailbreak = request.jailbreak && !request.device.product.starts_with("AppleTV");
+    let jailbreak = request.jailbreak
+        && (!request.device.product.starts_with("AppleTV")
+            || crate::atv::can_jailbreak_image(&request.device.product, &request.target.version));
     // a4 restores and 9a406 cannot take a stock image even without changes
     jailbreak
         || request.device.proc() == 4
@@ -93,7 +95,12 @@ pub fn prepare(request: &mut Request<'_>) -> Result<PathBuf> {
         &request.target.build,
         payloads::Choices { stashing: request.stashing, openssh: true, tethered: request.target.tethered },
     );
-    let daibutsu = !legacy && request.jailbreak && plan.daibutsu;
+    let apple_tv = product.starts_with("AppleTV");
+    if apple_tv && request.jailbreak && !crate::atv::can_jailbreak_image(product, &request.target.version) {
+        return Err(Error::new(format!("{product} cannot be jailbroken on {}", request.target.version))
+            .hint("* Turn off the Jailbreak Option in Restore Options"));
+    }
+    let daibutsu = !legacy && !apple_tv && request.jailbreak && plan.daibutsu;
     let role = if daibutsu { Role::Daibutsu } else { Role::Plain };
 
     crate::ui::log(&format!("Preparing custom IPSW for {} {}", product, request.target.build));
@@ -148,7 +155,8 @@ pub fn prepare(request: &mut Request<'_>) -> Result<PathBuf> {
         }
     }
     if request.jailbreak {
-        for file in jailbreak_payloads(request, &plan.files, &work)? {
+        let names = if apple_tv { atv_payloads(request)? } else { plan.files.clone() };
+        for file in jailbreak_payloads(request, &names, &work)? {
             args.push(file.display().to_string());
         }
     }
@@ -388,6 +396,15 @@ pub(crate) fn beta_system_version(request: &Request<'_>, work: &Path) -> Result<
     fs::write_string(&dir.join("SystemVersion.plist"), &plist::write_xml(&value))?;
     CommandSpec::new("tar").args(["-cf", "systemversion.tar", "System"]).cwd(work).run_streamed()?;
     Ok("systemversion.tar".to_string())
+}
+
+// the apple tv archives are downloaded, their full paths pass through the resource folder join
+fn atv_payloads(request: &Request<'_>) -> Result<Vec<String>> {
+    let dir = std::path::absolute(crate::atv::prepare(request.paths, request.platform)?)
+        .map_err(|e| Error::new(format!("cannot resolve the atv folder: {e}")))?;
+    let (own, shared) = crate::atv::image_payloads(&request.target.version);
+    let own = own.iter().map(|name| dir.join(name).display().to_string());
+    Ok(own.chain(shared.iter().map(|name| name.to_string())).collect())
 }
 
 pub(crate) fn jailbreak_payloads(request: &Request<'_>, names: &[String], work: &Path) -> Result<Vec<PathBuf>> {

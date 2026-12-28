@@ -407,6 +407,8 @@ impl<'a> Session<'a> {
             self.restore_a12a13()?;
         } else if self.target.tethered {
             self.restore_tethered()?;
+        } else if self.opts.jailbreak && self.is_apple_tv() {
+            self.restore_atv_jailbreak()?;
         } else if self.target.signed {
             restore::restore_target(self.paths, self.platform, self.tools, &self.device, &self.target)?;
         } else if self.device.proc() == 7 && self.target.version == "10.3.3" {
@@ -470,6 +472,19 @@ impl<'a> Session<'a> {
         }
         ui::pause()?;
         Ok(true)
+    }
+
+    fn is_apple_tv(&self) -> bool {
+        self.device.product.starts_with("AppleTV2,") || self.device.product.starts_with("AppleTV3,")
+    }
+
+    // the jailbroken image restores with a saved blob from pwned dfu
+    fn restore_atv_jailbreak(&mut self) -> Result<()> {
+        let blob = shsh::save(self.paths, self.platform, self.tools, &self.device, &self.target.version, &self.target.build)?;
+        self.target.shsh = Some(blob);
+        custom::build_for_device(self.paths, self.platform, self.tools, &self.device, &mut self.target, &self.opts)?;
+        restore::pwn_dfu(self.paths, self.platform, self.tools, &self.device, self.opts.pwned_dfu)?;
+        restore::restore_target(self.paths, self.platform, self.tools, &self.device, &self.target)
     }
 
     fn drav6_menu(&mut self) -> Result<()> {
