@@ -157,7 +157,9 @@ pub fn temp_name(prefix: &str, suffix: &str) -> String {
 // a path under the run directory, without allowing a name from the network to escape it
 pub fn safe_join(root: &Path, name: &str) -> Result<PathBuf> {
     let candidate = Path::new(name);
-    if candidate.is_absolute() || name.split(['/', '\\']).any(|part| part == "..") {
+    // a rooted path or drive prefix can replace the base on windows
+    let drive = name.as_bytes().get(1) == Some(&b':') && name.as_bytes()[0].is_ascii_alphabetic();
+    if drive || name.starts_with(['/', '\\']) || name.split(['/', '\\']).any(|part| part == "..") {
         return Err(Error::new(format!("refusing unsafe path {}", name)));
     }
     Ok(root.join(candidate))
@@ -192,8 +194,10 @@ mod tests {
 
     #[test]
     fn refuses_parent_paths() {
-        assert!(safe_join(Path::new("/tmp"), "../x").is_err());
-        assert!(safe_join(Path::new("/tmp"), "/etc/passwd").is_err());
-        assert!(safe_join(Path::new("/tmp"), "x/y").is_ok());
+        let root = Path::new("root");
+        for name in ["../x", "/etc/passwd", r"\Windows", r"x\..\y", r"C:\tmp", "C:tmp", r"\\host\share"] {
+            assert!(safe_join(root, name).is_err(), "{name}");
+        }
+        assert_eq!(safe_join(root, "x/y").unwrap(), root.join("x/y"));
     }
 }
