@@ -1,6 +1,6 @@
 [package]
 name = "rust-ios-kit"
-version = "0.1.0"
+version = "1.0.0-stable"
 edition = "2021"
 build = "scripts/windows_icon.rs"
 description = "legacy ios restore, downgrade, jailbreak and ramdisk tool"

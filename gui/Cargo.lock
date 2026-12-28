@@ -1933,7 +1933,7 @@ dependencies = [
 
 [[package]]
 name = "rust-ios-kit"
-version = "0.1.0"
+version = "1.0.0-stable"
 dependencies = [
  "crossterm",
  "unicode-width",
@@ -1941,7 +1941,7 @@ dependencies = [
 
 [[package]]
 name = "rust-ios-kit-gui"
-version = "0.1.0"
+version = "1.0.0-stable"
 dependencies = [
  "eframe",
  "image",

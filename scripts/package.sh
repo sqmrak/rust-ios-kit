@@ -72,7 +72,8 @@ macos)
     cp "$root/gui/assets/icon.icns" "$app/Resources/rust-ios-kit.icns"
     cp "$root/LICENSE" "$root/README.md" "$app/Resources/"
     licenses "$app/Resources"
-    sed "s/@VERSION@/$version/g" "$root/gui/packaging/Info.plist.in" > "$app/Info.plist"
+    # both macOS bundle version fields take the numeric part
+    sed "s/@VERSION@/${version%%[-+]*}/g" "$root/gui/packaging/Info.plist.in" > "$app/Info.plist"
     codesign --force --deep --sign - "$stage/image/rust-ios-kit.app"
     ln -s /Applications "$stage/image/Applications"
     hdiutil create -volname rust-ios-kit -srcfolder "$stage/image" -ov -format UDZO "$out/$name.dmg" >/dev/null
