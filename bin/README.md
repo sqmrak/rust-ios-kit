@@ -62,6 +62,16 @@ These binaries use the same source on Linux and macOS.
 | validate             | https://github.com/LukeZGD/powdersn0w_pub |
 | xpwntool             | https://github.com/LukeZGD/daibutsuCFW |
 
+### Downloaded at run time
+
+| Binary    | Source |
+| --------- | ------ |
+| plumesign | https://github.com/claration/impactor/releases/tag/v2.7.3 |
+
+### Windows
+
+the sources are listed in [Windows helpers](windows/README.md).
+
 ### Linux
 
 | Binary            | Source |
