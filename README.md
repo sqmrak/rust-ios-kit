@@ -21,8 +21,10 @@ this adds rust-ios-kit to the application menu. you can also run
 `./rust-ios-kit-gui` straight from the unpacked folder.
 
 on macOS drag the app to Applications. on Windows extract the whole zip
-and open `rust-ios-kit-gui.exe`. USB access needs Apple Mobile Device
-Support. read the [Windows limits](docs/limits.md#windows) before
+and open `rust-ios-kit-gui.exe`. direct USB access needs Apple Mobile Device
+Support. for an existing local tunnel see [forwarded usbmuxd](bin/windows/README.md#forwarded-usbmuxd).
+[network mounts](bin/windows/README.md#mounts) use WinFsp and SSHFS-Win.
+read the [Windows limits](docs/limits.md#windows) before
 choosing a restore method.
 
 ## first run
@@ -32,9 +34,13 @@ trust the computer if iOS asks. the window shows the model, mode and
 ECID when available. if you plugged it in after launch, choose **Try Again**.
 
 - **Useful Utilities** has the DFU helper, SSH ramdisk, console and Linux udev rules.
+  the ramdisk jailbreak can also hacktivate the device.
 - **Misc Utilities** has device and battery reports, pairing and the IPSW downloader.
 - **App Management** lists installed apps, installs IPA files and exports apps
   from a jailbroken device.
+- **Sideload IPA** signs an IPA with an Apple ID through plumesign and installs
+  it on iOS 6 or newer. plumesign is downloaded on first use and checked
+  against a pinned digest.
 - **Data Management** has backups, backup encryption, SSH and mounts.
 - **Save SHSH Blobs** keeps tickets in `saved/shsh/`.
 - **Restore/Downgrade** lists releases for the connected device and accepts a local IPSW.
