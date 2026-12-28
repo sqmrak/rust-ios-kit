@@ -1,7 +1,6 @@
 # startup and ownership
 
-[main.rs](../src/main.rs) passes the command line to `cli::parse` and
-runs `app::run`. the [window](../gui/src/main.rs) uses the same parser.
+[main.rs](../gui/src/main.rs) reads the [launch options](../src/options.rs).
 it installs a `Frontend` and starts `app::run` on a worker thread.
 
 ## one session
@@ -11,7 +10,7 @@ it installs a `Frontend` and starts `app::run` on a worker thread.
 2. `find_device` builds an `Entry` from the command line. `Detect::run`
    returns a [device](devices.md) or an error. a menu session can retry,
    continue without a device or exit.
-3. an action flag can go straight to a tool. otherwise [menu.rs](../src/menu.rs)
+3. [menu.rs](../src/menu.rs)
    creates a [Session](../src/session.rs). it borrows the paths, platform
    and toolbox and owns the device, options and restore target.
 4. after a mode change, `Session::refresh` runs detection again. it supplies
@@ -26,8 +25,7 @@ keep them stopped.
 ## a menu round trip
 
 `ui::select_menu` receives the title, status lines and an ordered list
-of choices. the terminal draws that list in [tui.rs](../src/tui.rs) or
-prints numbered rows. both paths return a zero-based index.
+of choices.
 
 in the window, [bridge.rs](../gui/src/bridge.rs) publishes a request and
 waits on a condition variable. the window copies the state before drawing.
@@ -40,7 +38,7 @@ the worker. closing the window wakes a worker waiting for an answer.
 [tools.rs](../src/tools.rs) resolves the executable. [shell.rs](../src/shell.rs)
 keeps the program, arguments, working directory, environment and input
 bytes in `CommandSpec`. captured output goes back to the caller for
-parsing. a long operation can stream its output to the terminal or window.
+parsing. a long operation can stream its output to the log.
 
 the window drains stdout and stderr separately. when the user confirms
 **Stop**, the bridge asks the child to terminate on Unix and gives it

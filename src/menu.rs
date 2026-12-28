@@ -1,5 +1,5 @@
 use crate::actions;
-use crate::cli::Options;
+use crate::options::Options;
 use crate::config::Paths;
 use crate::custom;
 use crate::device::{self, Device, Mode, PROC_32BIT};

@@ -1,7 +1,7 @@
 # contributors
 
-a change to the restore menu starts in [menu.rs](src/menu.rs). the
-terminal and window both call it. a change to the way a card looks
+a change to the restore menu starts in [menu.rs](src/menu.rs).
+a change to the way a card looks
 usually stays in [gui/src](gui/src). the [build guide](docs/build.md)
 covers the tools for each host.
 
@@ -10,12 +10,10 @@ covers the tools for each host.
 ```bash
 make test
 make release
-./target/release/rust-ios-kit --no-device --old-menu
 ./gui/target/release/rust-ios-kit-gui --no-device
 ```
 
-try the same menu in both programs. the numbered menu shows the order
-the library sends. the window turns **Go Back** into the arrow at the
+the window turns **Go Back** into the arrow at the
 top left and leaves **Exit** to the window manager.
 
 ## follow one change
@@ -24,8 +22,7 @@ top left and leaves **Exit** to the window manager.
 
 start at `Session::main_menu` and follow the choice through `Session::open`.
 put the condition for showing the entry beside the other choices. check
-the required device mode again where the operation starts. an action
-flag can reach the same operation without opening a menu.
+the required device mode again where the operation starts.
 
 keep the English label stable. add the translations to
 [ui_ru.rs](src/ui_ru.rs) and [ui_zh.rs](src/ui_zh.rs). the window picks

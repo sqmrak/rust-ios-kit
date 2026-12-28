@@ -65,32 +65,6 @@ pub fn translate(text: &str) -> &str {
         "Sorry, there is no picture of your device ;(" => "К сожалению, ваше устройство не имеет изображения ;(",
         "Previous model" => "Предыдущая модель",
         "Next model" => "Следующая модель",
-        "Resize terminal" => "Увеличьте окно терминала",
-        "↑↓ Navigate   Enter Select   Esc Back   F2 Language" => {
-            "↑↓ Выбор   Enter Открыть   Esc Назад   F2 Язык"
-        }
-        "↑↓ Navigate   Enter Select   Esc Back   F2 Language   F3 Colors" => {
-            "↑↓ Выбор   Enter Открыть   Esc Назад   F2 Язык   F3 Цвета"
-        }
-        "↑↓ Enter  Esc  F2  F3 Colors" => "↑↓ Enter  Esc  F2  F3 Цвета",
-        "Colors" => "Цвета",
-        "Background" => "Фон",
-        "Text" => "Текст",
-        "Accent" => "Акцент",
-        "Selected text" => "Текст выделения",
-        "Enter Apply   Esc Cancel" => "Enter Применить   Esc Отмена",
-        "↑↓ Color   Enter Edit   Del Reset   Esc Back" => {
-            "↑↓ Цвет   Enter Изменить   Del Сброс   Esc Назад"
-        }
-        "Custom" => "Вручную",
-        "Auto" => "Авто",
-        "↑↓ Enter  Esc  F2 Language" => "↑↓ Enter  Esc  F2 Язык",
-        "Press Enter/Return to continue (or press Ctrl+C to cancel)" => {
-            "Нажмите Enter для продолжения или Ctrl+C для отмены"
-        }
-        "Select your option:" => "Выберите пункт:",
-        "Invalid option. Enter the number shown in the list." => "Введите номер пункта из списка.",
-        "Enter y or n." => "Введите «да» или «нет».",
         "Select Y to continue, N to cancel" => "Продолжить?",
         "Do you want to continue?" => "Продолжить?",
         "Enter the iOS version (eg. 10.3.3): " => "Введите версию iOS, например 10.3.3: ",
@@ -226,58 +200,3 @@ pub fn translate(text: &str) -> &str {
         _ => text,
     }
 }
-
-pub const HELP: &str = "rust-ios-kit
-
-Использование: rust-ios-kit [параметры]
-
-Общие параметры:
-    --help                    Показать справку
-    --lang=<en|ru|zh>         Язык интерфейса
-    --no-animation            Отключить анимацию меню
-    --tui-colors=<роль=hex>   Цвета меню, через запятую
-    --no-color                Отключить цвета
-    --old-menu                Использовать нумерованное меню
-    --no-device               Открыть меню без устройства
-    --debug                   Показать команды и отладочный вывод
-    --device=<type>           Указать тип устройства
-    --ecid=<ecid>             Указать ECID в десятичной записи
-    --model=<model>           Указать модель платы
-    --entry-device            Ввести данные устройства вручную
-    --dfuhelper               Открыть помощник входа в DFU
-    --disable-usbmuxd         Не запускать комплектный usbmuxd на Linux
-    --enable-sudoloop         Запуск утилит через sudo на Linux
-    --exit-recovery           Попробовать выйти из режима восстановления
-    --kdfu                    Перейти в kDFU
-    --no-finder               Отключить обнаружение устройств в Finder
-    --pwn                     Перевести устройство в pwnDFU
-    --skip-verify             Пропустить проверку IPSW
-    --sshrd                   Загрузить SSH ramdisk
-    --sshrd-menu              Вернуться в меню SSH ramdisk
-
-Для 32-битных устройств:
-    --activation-records      Извлечь и добавить записи активации
-    --build-id=<build>        Номер сборки для SSH ramdisk или tethered-загрузки
-    --bootargs=<bootargs>     Аргументы загрузки
-    --dead-bb                 Отключить обновление модема без извлечения
-    --disable-actrec          Не добавлять записи активации
-    --disable-bbupdate        Отключить обновление и извлечь прошивку модема
-    --enable-stashing         Включить stashing Cydia
-    --ipsw-hacktivate         Включить hacktivation при создании IPSW
-    --ipsw-verbose            Включить подробный вывод при загрузке
-    --jailbreak               Включить параметр джейлбрейка
-    --just-boot               Загрузить устройство с указанным --build-id
-    --multipatch              Применить патчи gas gauge и invalid ticket
-    --memory                  Использовать оперативную память при создании IPSW
-    --pwned-dfu               Считать устройство находящимся в pwnDFU
-    --pwned-recovery          Считать устройство находящимся в pwned recovery
-    --ra1n-timeout=<value>    Тайм-аут RA1N_ABORT_TIMEOUT
-    --skip-first              Пропустить первый этап powdersn0w
-
-Для 64-битных устройств с checkm8:
-    --skip-blob               Передать --skip-blob в futurerestore
-    --use-pwndfu              Передать --use-pwndfu в futurerestore
-
-Пути по умолчанию:
-    IPSW: <project>/<name>.ipsw
-    SHSH: <project>/saved/shsh/<name>.shsh";

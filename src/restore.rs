@@ -384,7 +384,6 @@ pub fn find_custom(paths: &Paths, device: &Device) -> Option<PathBuf> {
 }
 
 fn print_restore_done(platform: &Platform, device: &Device) {
-    crate::ui::line();
     crate::ui::log("Restoring done! Read the message below if any error has occurred:");
     crate::ui::print("* For device activation, go to: Main Menu -> Attempt Activation");
     if platform.arch == "arm64" && platform.host == crate::platform::Host::MacOs {

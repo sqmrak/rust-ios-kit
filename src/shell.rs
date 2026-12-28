@@ -12,13 +12,11 @@ pub struct CommandSpec {
     pub cwd: Option<PathBuf>,
     pub env: Vec<(OsString, OsString)>,
     pub stdin: Option<Vec<u8>>,
-    // run through sudo, the environment has to survive its reset
-    pub elevated: bool,
 }
 
 impl CommandSpec {
     pub fn new(program: impl Into<PathBuf>) -> Self {
-        Self { program: program.into(), args: Vec::new(), cwd: None, env: Vec::new(), stdin: None, elevated: false }
+        Self { program: program.into(), args: Vec::new(), cwd: None, env: Vec::new(), stdin: None }
     }
 
     pub fn arg(mut self, arg: impl AsRef<OsStr>) -> Self {
@@ -53,19 +51,7 @@ impl CommandSpec {
     }
 
     pub fn command(&self) -> Command {
-        let mut cmd = if self.elevated {
-            let mut sudo = Command::new("sudo");
-            sudo.arg("env").args(self.env.iter().map(|(key, value)| {
-                let mut pair = key.clone();
-                pair.push("=");
-                pair.push(value);
-                pair
-            }));
-            sudo.arg(&self.program);
-            sudo
-        } else {
-            Command::new(&self.program)
-        };
+        let mut cmd = Command::new(&self.program);
         cmd.args(&self.args);
         if let Some(cwd) = &self.cwd {
             cmd.current_dir(cwd);
@@ -85,9 +71,6 @@ impl CommandSpec {
 
     pub fn display(&self) -> String {
         let mut text = quote(&self.program);
-        if self.elevated {
-            text.insert_str(0, "sudo ");
-        }
         let secret = self
             .program
             .file_name()
@@ -285,20 +268,5 @@ mod tests {
     fn runs_without_a_shell() {
         let out = CommandSpec::new("printf").arg("%s").arg("ok").run_capture().unwrap();
         assert_eq!(String::from_utf8_lossy(&out), "ok");
-    }
-}
-
-#[cfg(test)]
-mod elevation_tests {
-    use super::*;
-
-    #[test]
-    fn sudo_keeps_the_environment_and_the_argument_order() {
-        let mut spec = CommandSpec::new("/opt/irecovery").arg("-q").env("LD_LIBRARY_PATH", "/opt/lib");
-        spec.elevated = true;
-        let command = spec.command();
-        assert_eq!(command.get_program(), "sudo");
-        let args: Vec<_> = command.get_args().collect();
-        assert_eq!(args, ["env", "LD_LIBRARY_PATH=/opt/lib", "/opt/irecovery", "-q"]);
     }
 }

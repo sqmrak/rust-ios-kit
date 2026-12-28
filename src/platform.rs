@@ -341,17 +341,6 @@ fn parse_openssh(text: &str) -> Option<(u32, u32)> {
     Some((major, minor))
 }
 
-// asks for the password once and keeps the sudo timestamp fresh while the program runs
-pub fn keep_sudo() -> Result<()> {
-    CommandSpec::new("sudo").arg("-v").run_streamed()?;
-    std::thread::spawn(|| loop {
-        std::thread::sleep(std::time::Duration::from_secs(60));
-        // an expired timestamp only means the next tool asks again
-        let _ = CommandSpec::new("sudo").args(["-n", "-v"]).run_capture_allow_fail();
-    });
-    Ok(())
-}
-
 static KEEP_FINDER_STOPPED: AtomicBool = AtomicBool::new(false);
 const FINDER_AGENTS: [&str; 3] = ["AMPDevicesAgent", "AMPDeviceDiscoveryAgent", "MobileDeviceUpdater"];
 

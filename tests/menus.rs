@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 struct Script {
     answers: Mutex<VecDeque<&'static str>>,
     menus: Mutex<Vec<(String, Vec<String>)>>,
+    commands: Mutex<Vec<CommandSpec>>,
     errors: Mutex<Vec<String>>,
 }
 
@@ -54,7 +55,8 @@ impl Frontend for Script {
     fn countdown(&self, _text: &str, _left: u32, _total: u32) {}
 
     fn run(&self, command: &CommandSpec) -> Result<i32> {
-        Err(Error::new(format!("a menu walk must not run {}", command.display())))
+        self.commands.lock().unwrap().push(command.clone());
+        Ok(0)
     }
 
     fn cancelled(&self) -> bool {
@@ -88,7 +90,7 @@ fn menus_without_a_device() {
     assert!(frontend::install(script.clone()));
 
     let args = ["--no-device", "--device=iPhone5,2", "--ecid=1234"].map(String::from).to_vec();
-    rik::app::run(rik::cli::parse(args).unwrap()).unwrap();
+    rik::app::run(rik::options::parse(args).unwrap()).unwrap();
 
     let menus = script.menus.lock().unwrap();
     let titles: Vec<&str> = menus.iter().map(|(title, _)| title.as_str()).collect();
@@ -102,8 +104,33 @@ fn menus_without_a_device() {
     assert!(menus[1].1.iter().any(|item| item == "Latest iOS (10.3.4)"));
     assert_eq!(*script.errors.lock().unwrap(), ["Action canceled"]);
     assert!(script.answers.lock().unwrap().is_empty());
+    assert!(script.commands.lock().unwrap().is_empty());
     let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tmp{}", std::process::id()));
     assert!(!scratch.exists(), "the scratch folder stays behind");
     assert!(dir.join("saved/iPhone5,2").is_dir());
+    drop(menus);
+
+    #[cfg(unix)]
+    {
+        use std::{env, fs, os::unix::fs::PermissionsExt};
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let sshfs = dir.join("sshfs");
+        fs::write(&sshfs, b"#!/bin/sh\nexit 1\n").unwrap();
+        fs::set_permissions(&sshfs, fs::Permissions::from_mode(0o755)).unwrap();
+        env::set_var("RIK_ROOT", &dir);
+        env::set_var("RIK_RESOURCES", root.join("resources"));
+        env::set_var("RIK_BIN", root.join("bin"));
+        let path = env::var_os("PATH").unwrap();
+        env::set_var("PATH", env::join_paths(std::iter::once(dir.clone()).chain(env::split_paths(&path))).unwrap());
+        script.answers.lock().unwrap().extend([
+            "Data Management", "Mount Device", "2001:db8::1", "Go Back", "Exit",
+        ]);
+        rik::app::run(rik::options::parse(vec!["--no-device".into()]).unwrap()).unwrap();
+        let commands = script.commands.lock().unwrap();
+        assert_eq!(commands.len(), 1);
+        assert_eq!(commands[0].program, sshfs);
+        assert_eq!(commands[0].args, ["-f", "-p", "22", "root@[2001:db8::1]:/var/mobile/Media",
+            dir.join("mount").to_str().unwrap()]);
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }

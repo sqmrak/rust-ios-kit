@@ -672,7 +672,7 @@ pub fn build_for_device(
     tools: &Toolbox,
     device: &Device,
     target: &mut crate::restore::Target,
-    opts: &crate::cli::Options,
+    opts: &crate::options::Options,
 ) -> Result<PathBuf> {
     let mut request = Request {
         paths,

@@ -65,24 +65,6 @@ pub fn translate(text: &str) -> &str {
         "Sorry, there is no picture of your device ;(" => "抱歉，没有此设备的图片",
         "Previous model" => "上一款",
         "Next model" => "下一款",
-        "Resize terminal" => "请调整终端大小",
-        "↑↓ Navigate   Enter Select   Esc Back   F2 Language" => "↑↓ 移动   Enter 选择   Esc 返回   F2 语言",
-        "↑↓ Navigate   Enter Select   Esc Back   F2 Language   F3 Colors" => "↑↓ 移动   Enter 选择   Esc 返回   F2 语言   F3 颜色",
-        "↑↓ Enter  Esc  F2  F3 Colors" => "↑↓ Enter  Esc  F2  F3 颜色",
-        "Colors" => "颜色",
-        "Background" => "背景",
-        "Text" => "文字",
-        "Accent" => "强调色",
-        "Selected text" => "选中文字",
-        "Enter Apply   Esc Cancel" => "Enter 应用   Esc 取消",
-        "↑↓ Color   Enter Edit   Del Reset   Esc Back" => "↑↓ 颜色   Enter 编辑   Del 重置   Esc 返回",
-        "Custom" => "自定义",
-        "Auto" => "自动",
-        "↑↓ Enter  Esc  F2 Language" => "↑↓ Enter  Esc  F2 语言",
-        "Press Enter/Return to continue (or press Ctrl+C to cancel)" => "按回车键继续，或按 Ctrl+C 取消",
-        "Select your option:" => "请选择：",
-        "Invalid option. Enter the number shown in the list." => "选项无效，请输入列表中的数字。",
-        "Enter y or n." => "请输入是或否。",
         "Select Y to continue, N to cancel" => "输入 Y 继续，输入 N 取消",
         "Do you want to continue?" => "是否继续？",
         "Enter the iOS version (eg. 10.3.3): " => "输入 iOS 版本（例如 10.3.3）：",
@@ -204,58 +186,3 @@ pub fn translate(text: &str) -> &str {
         _ => text,
     }
 }
-
-pub const HELP: &str = "rust-ios-kit
-
-用法：rust-ios-kit [选项]
-
-通用选项：
-    --help                    显示帮助
-    --lang=<en|ru|zh>         界面语言
-    --no-animation            关闭菜单动画
-    --tui-colors=<role=hex>   设置菜单颜色，以逗号分隔
-    --no-color                禁用颜色
-    --old-menu                使用编号菜单
-    --no-device               在未连接设备时打开菜单
-    --debug                   显示命令和调试信息
-    --device=<type>           指定设备类型
-    --ecid=<ecid>             指定十进制 ECID
-    --model=<model>           指定主板型号
-    --entry-device            手动输入设备信息
-    --dfuhelper               打开 DFU 模式助手
-    --disable-usbmuxd         不在 Linux 上启动内置 usbmuxd
-    --enable-sudoloop         在 Linux 上通过 sudo 运行工具
-    --exit-recovery           尝试退出恢复模式
-    --kdfu                    进入 kDFU 模式
-    --no-finder               禁用访达设备检测
-    --pwn                     进入 pwnDFU 模式
-    --skip-verify             跳过 IPSW 验证
-    --sshrd                   启动 SSH 内存盘
-    --sshrd-menu              返回 SSH 内存盘菜单
-
-32 位设备：
-    --activation-records      提取并添加激活记录
-    --build-id=<build>        SSH 内存盘或引导启动的构建号
-    --bootargs=<bootargs>     启动参数
-    --dead-bb                 禁用基带更新且不提取基带
-    --disable-actrec          不添加激活记录
-    --disable-bbupdate        禁用基带更新并提取基带固件
-    --enable-stashing         启用 Cydia stashing
-    --ipsw-hacktivate         创建 IPSW 时绕过激活
-    --ipsw-verbose            显示详细启动信息
-    --jailbreak               启用越狱选项
-    --just-boot               引导启动指定构建号的系统
-    --multipatch              应用电量计和无效签名补丁
-    --memory                  创建 IPSW 时使用内存
-    --pwned-dfu               假定设备已进入 pwnDFU 模式
-    --pwned-recovery          假定设备已进入 pwned recovery 模式
-    --ra1n-timeout=<value>    设置 RA1N_ABORT_TIMEOUT
-    --skip-first              跳过 powdersn0w 第一阶段
-
-支持 checkm8 的 64 位设备：
-    --skip-blob               向 futurerestore 传递 --skip-blob
-    --use-pwndfu              向 futurerestore 传递 --use-pwndfu
-
-默认路径：
-    IPSW: <project>/<name>.ipsw
-    SHSH: <project>/saved/shsh/<name>.shsh";

@@ -6,8 +6,7 @@
 
 a Rust port of [Legacy iOS Kit](https://github.com/LukeZGD/Legacy-iOS-Kit)
 for older iOS devices. restore or downgrade iOS, save SHSH blobs, boot an
-SSH ramdisk, install apps and make backups. the window and the terminal
-run the same menus.
+SSH ramdisk, install apps and make backups.
 
 ## which build
 
@@ -19,7 +18,7 @@ run the same menus.
 
 on Linux unpack the archive and run `./install.sh` from its folder.
 this adds rust-ios-kit to the application menu. you can also run
-`./rust-ios-kit-gui` or `./rust-ios-kit` straight from the unpacked folder.
+`./rust-ios-kit-gui` straight from the unpacked folder.
 
 on macOS drag the app to Applications. on Windows extract the whole zip
 and open `rust-ios-kit-gui.exe`. USB access needs Apple Mobile Device
@@ -44,23 +43,21 @@ the choices depend on the device, iOS version and boot mode. **a firmware
 restore erases the device.** make a backup first. to get an IPSW without
 starting a restore, use **Misc Utilities → IPSW Downloader**.
 
-open the globe for English, Русский or 简体中文. in the terminal use
-F2 to switch languages and F3 to change colors.
+open the globe for English, Русский or 简体中文.
 
 ## build
 
 use stable Rust and Cargo. the [build guide](docs/build.md) lists the
-host packages and covers both executables.
+host packages.
 
 ```bash
 make check
 ./gui/target/release/rust-ios-kit-gui --no-device
-./target/release/rust-ios-kit --help
 ```
 
 ## inside rust-ios-kit
 
-- [the window and terminal](docs/ui.md), [device detection](docs/devices.md)
+- [the window](docs/ui.md), [device detection](docs/devices.md)
 - [firmware and SHSH](docs/firmware.md), [backups and files on disk](docs/data.md)
 - [limits](docs/limits.md), [troubleshooting](docs/debug.md)
 - [startup and ownership](docs/architecture.md), [build and packages](docs/build.md)

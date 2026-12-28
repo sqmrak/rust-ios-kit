@@ -1,6 +1,4 @@
-# the window and terminal
-
-## window
+# the window
 
 the top left shows rust-ios-kit on the main screen and the current
 section beside the back arrow on other screens. the controls on the
@@ -32,31 +30,3 @@ alongside `dark` and `motion`. older files with `russian=true` or
 saved choice or flag, the first nonempty value of `LC_ALL`, `LC_MESSAGES`
 and `LANG` supplies the language. an unknown locale falls back to English.
 external tools print their own messages.
-
-## terminal
-
-| key | action |
-| --- | --- |
-| ↑ or ↓ | move between rows |
-| Home or End | jump to the first or last row |
-| 1 to 9 | highlight that row |
-| Enter | choose the highlighted row |
-| Esc | go back, exit or answer No when offered |
-| F2 | cycle through the three languages |
-| F3 | edit colors when color is enabled |
-
-in the color editor, choose a role and press Enter. type six hex digits,
-then press Enter to apply. Delete resets the role. Esc returns to the menu.
-changes made here last for the session.
-
-```bash
-./target/release/rust-ios-kit --no-device --lang=ru --tui-colors='accent=#FAB387'
-```
-
-`--tui-colors` takes precedence over `RIK_TUI_COLORS`. separate
-`background`, `accent`, `text` and `selection-text` assignments with commas.
-`selection` is the old name for `accent`. `--no-color` disables color
-and `--no-animation` disables the selection transition.
-
-use `--old-menu` for numbered prompts. redirected input or output also
-selects this mode. menu numbers depend on the connected device.

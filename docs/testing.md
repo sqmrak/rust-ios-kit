@@ -3,14 +3,14 @@
 ## host
 
 `make test` runs `cargo test` at the root and `cargo test --release`
-in `gui/`. `make check` also builds both release programs. the default
+in `gui/`. `make check` also builds the release app. the default
 suite needs the checkout's resources. it leaves the network probes
 and the stock IPSW build out.
 
 | change | focused check |
 | --- | --- |
 | USB reports and partial replies | `cargo test --test host detects_product` |
-| archive metadata and command line | `cargo test --test host` |
+| archive metadata and launch options | `cargo test --test host` |
 | menu choices and cancellation | `cargo test --test menus` |
 | firmware and ramdisk selection | `cargo test --test restore_plan` |
 | generated plist contents | `cargo test --test bundle` |

@@ -99,7 +99,7 @@ fn builds_a_custom_ipsw_from_a_stock_one() {
         ipsw: Some(stock),
         ..rik::restore::Target::default()
     };
-    let options = rik::cli::Options { jailbreak: true, ..rik::cli::Options::default() };
+    let options = rik::options::Options { jailbreak: true, ..rik::options::Options::default() };
     let custom = rik::custom::build_for_device(&paths, &platform, &tools, &device, &mut target, &options).unwrap();
     println!("custom ipsw: {}", custom.display());
 }

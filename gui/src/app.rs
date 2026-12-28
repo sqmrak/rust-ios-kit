@@ -6,7 +6,7 @@ use crate::theme::{self, text_font, Palette};
 use crate::widgets::{self, Card, Emphasis};
 use crate::icons;
 use eframe::egui::{self, pos2, vec2, Align, Color32, CornerRadius, Id, Key, Layout, RichText, Sense, Ui};
-use rik::cli::Options;
+use rik::options::Options;
 use crate::artwork;
 use crate::side;
 use rik::device::{Device, Mode};

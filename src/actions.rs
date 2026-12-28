@@ -231,7 +231,7 @@ pub fn mount_device(paths: &Paths, tools: &Toolbox, device: &Device, raw: bool) 
     };
     let user = if device.version_major() >= 15 { "mobile" } else { "root" };
     let remote = if raw { "/" } else { "/var/mobile/Media" };
-    crate::ui::log(&format!("Mounting {} at {}. Press Ctrl+C to unmount.", remote, mount.display()));
+    crate::ui::log(&format!("Mounting {} at {}. Press Stop to unmount.", remote, mount.display()));
     CommandSpec::new(sshfs)
         .arg("-f")
         .arg("-p")

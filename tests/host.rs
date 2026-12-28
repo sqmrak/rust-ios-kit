@@ -1,5 +1,4 @@
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 #[test]
 fn parses_a_real_build_manifest() {
@@ -9,36 +8,6 @@ fn parses_a_real_build_manifest() {
     let value = rik::plist::parse(&bytes).unwrap();
     assert_eq!(value.get("ProductVersion").and_then(|v| v.as_str()), Some("6.1.3"));
     assert!(value.get("BuildIdentities").and_then(|v| v.as_array()).is_some());
-}
-
-#[test]
-fn help_exits_cleanly() {
-    let out = Command::new(env!("CARGO_BIN_EXE_rust-ios-kit"))
-        .arg("--help")
-        .output()
-        .unwrap();
-    assert!(out.status.success());
-    assert!(String::from_utf8_lossy(&out.stdout).contains("--device=<type>"));
-}
-
-#[test]
-fn no_device_menu_exits() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_rust-ios-kit"))
-        .args(["--no-device", "--no-color"])
-        .env("HTTPS_PROXY", "http://127.0.0.1:1")
-        .env("https_proxy", "http://127.0.0.1:1")
-        .env("NO_PROXY", "")
-        .env("no_proxy", "")
-        .env("RIK_ROOT", env!("CARGO_MANIFEST_DIR"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.as_mut().unwrap().write_all(b"4\n").unwrap();
-    let out = child.wait_with_output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("Main Menu"));
 }
 
 #[test]
@@ -148,43 +117,6 @@ fn local_ipsw_metadata_comes_from_its_manifest() {
 
 #[test]
 #[cfg(unix)]
-fn no_device_menu_mounts_media_with_sshfs() {
-    use std::{fs, os::unix::fs::PermissionsExt};
-
-    let dir = std::env::temp_dir().join(format!("rik-sshfs-{}", std::process::id()));
-    fs::create_dir(&dir).unwrap();
-    let sshfs = dir.join("sshfs");
-    fs::write(&sshfs, b"#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$RIK_TMP/mount-args\"\n").unwrap();
-    fs::set_permissions(&sshfs, fs::Permissions::from_mode(0o755)).unwrap();
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let bin = std::env::join_paths(std::iter::once(dir.clone()).chain(
-        std::env::split_paths(&std::env::var_os("PATH").unwrap()),
-    )).unwrap();
-    let tmp = dir.join("tmp");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_rust-ios-kit"))
-        .args(["--no-device", "--no-color"])
-        .env("RIK_ROOT", &dir)
-        .env("RIK_RESOURCES", root.join("resources"))
-        .env("RIK_BIN", root.join("bin"))
-        .env("RIK_TMP", &tmp)
-        .env("PATH", bin)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn().unwrap();
-    child.stdin.take().unwrap().write_all(b"2\n5\n2001:db8::1\n\n7\n4\n").unwrap();
-    let output = child.wait_with_output().unwrap();
-    let args = fs::read_to_string(tmp.join("mount-args"));
-    fs::remove_dir_all(&dir).unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    assert_eq!(
-        args.unwrap(),
-        format!("-f\n-p\n22\nroot@[2001:db8::1]:/var/mobile/Media\n{}\n", dir.join("mount").display()),
-    );
-}
-
-#[test]
-#[cfg(unix)]
 fn converts_a_legacy_shsh_dump_without_overwriting_an_existing_blob() {
     use std::{fs, path::PathBuf};
 
@@ -225,29 +157,6 @@ fn converts_a_legacy_shsh_dump_without_overwriting_an_existing_blob() {
     assert!(repeated.is_err());
     assert_eq!(blob, bytes);
     assert_eq!(input, bytes);
-}
-
-#[test]
-fn selects_russian_for_help_and_numbered_menu() {
-    let binary = env!("CARGO_BIN_EXE_rust-ios-kit");
-    let help = Command::new(binary).args(["--help", "--lang=ru"]).output().unwrap();
-    assert!(help.status.success());
-    assert!(String::from_utf8_lossy(&help.stdout).contains("Использование"));
-
-    let mut child = Command::new(binary)
-        .args(["--lang", "ru", "--no-device", "--no-color", "--no-animation"])
-        .env("RIK_ROOT", env!("CARGO_MANIFEST_DIR"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn().unwrap();
-    child.stdin.take().unwrap().write_all(b"4\n").unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let text = String::from_utf8_lossy(&output.stdout);
-    assert!(text.contains("Главное меню"));
-    assert!(text.contains("Выход"));
-    assert!(!text.contains("\x1b[?1049h"));
 }
 
 #[cfg(unix)]
@@ -294,22 +203,16 @@ fi
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+
 #[test]
-fn selects_chinese_from_locale_and_command_line() {
-    let binary = env!("CARGO_BIN_EXE_rust-ios-kit");
-    let help = Command::new(binary).env("LC_ALL", "zh_CN.UTF-8").arg("--help").output().unwrap();
-    assert!(help.status.success());
-    assert!(String::from_utf8_lossy(&help.stdout).contains("用法"));
-    let mut child = Command::new(binary)
-        .env("LC_ALL", "ru_RU.UTF-8")
-        .args(["--lang=zh", "--no-device", "--no-color"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn().unwrap();
-    child.stdin.take().unwrap().write_all(b"4\n").unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert!(output.status.success());
-    let text = String::from_utf8_lossy(&output.stdout);
-    assert!(text.contains("主菜单"));
-    assert!(text.contains("退出"));
+fn window_language_and_removed_terminal_flags() {
+    use rik::ui::Language;
+    assert_eq!(Language::from_locale("zh_CN.UTF-8"), Language::Chinese);
+    for (code, language) in [("zh", Language::Chinese), ("ru", Language::Russian)] {
+        let options = rik::options::parse(vec![format!("--lang={code}")]).unwrap();
+        assert_eq!(options.language, language);
+    }
+    for flag in ["--old-menu", "--no-color", "--tui-colors=accent=#000000", "--enable-sudoloop"] {
+        assert!(rik::options::parse(vec![flag.to_string()]).is_err());
+    }
 }

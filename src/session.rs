@@ -1,4 +1,4 @@
-use crate::cli::Options;
+use crate::options::Options;
 use crate::config::Paths;
 use crate::device::Device;
 use crate::error::Result;
@@ -33,7 +33,6 @@ impl<'a> Session<'a> {
             ecid: self.device.ecid.map(|v| v.to_string()),
             manual: false,
             no_device: self.device.mode == crate::device::Mode::None,
-            sshrd_menu: false,
             pwned_recovery: false,
         };
         let detect = crate::device::Detect {

@@ -23,8 +23,7 @@ fn main() -> eframe::Result {
         println!("rust-ios-kit-gui {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
-    // the same flags as the terminal program, help ends the process inside the parser
-    let opts = match rik::cli::parse(args) {
+    let opts = match rik::options::parse(args) {
         Ok(opts) => opts,
         Err(error) => {
             eprintln!("rust-ios-kit-gui: {error}");

@@ -1,5 +1,3 @@
-// the button sequences that put a device into DFU mode. the plan is plain data, so the terminal and
-// the window count down the same steps
 use crate::device::{Device, Mode};
 use crate::error::{Error, Result};
 use crate::restore;

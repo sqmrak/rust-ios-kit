@@ -29,7 +29,7 @@ in recovery and DFU the kit reads `PRODUCT`, `MODEL` and `ECID` from
 product, pass its product type as well.
 
 ```bash
-./target/release/rust-ios-kit --no-device --device="$PRODUCT"
+./gui/target/release/rust-ios-kit-gui --no-device --device="$PRODUCT"
 ```
 
 set `PRODUCT` to the identifier shown by the kit. `--model` supplies the
@@ -41,6 +41,6 @@ the gallery in the window only changes the picture and model details.
 the guide under the main menu shows the button layout. the timed helper
 uses the current mode too. [dfu.rs](../src/dfu.rs) gives each step its
 label and duration. some steps restart the device while the buttons
-are held. the terminal and the window use the same countdown.
+are held.
 
 if detection fails, see [USB and pairing](debug.md#usb-and-pairing).

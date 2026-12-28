@@ -2,7 +2,7 @@ pub mod actions;
 pub mod app;
 pub mod bundle;
 pub mod atv;
-pub mod cli;
+pub mod options;
 pub mod config;
 pub mod device;
 pub mod custom;
@@ -34,7 +34,6 @@ pub mod ui;
 pub mod usbmuxd;
 pub mod util;
 
-mod tui;
 mod ui_ru;
 mod ui_zh;
 pub mod baseband;

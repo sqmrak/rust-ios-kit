@@ -10,11 +10,7 @@ pub struct Toolbox {
     pub ssh_config: PathBuf,
     host: Host,
     lib_path: Option<std::ffi::OsString>,
-    sudo: bool,
 }
-
-// the tools that open the usb device themselves
-const USB_TOOLS: &[&str] = &["futurerestore", "gaster", "idevicerestore", "ipwnder", "irecovery", "primepwn", "litera1n", "turdus_merula"];
 
 impl Toolbox {
     pub fn new(paths: &Paths, platform: &Platform) -> Result<Self> {
@@ -32,7 +28,7 @@ impl Toolbox {
         } else {
             None
         };
-        Ok(Self { dir, ssh_config, host: platform.host, lib_path, sudo: false })
+        Ok(Self { dir, ssh_config, host: platform.host, lib_path })
     }
 
     pub fn path(&self, name: &str) -> Result<PathBuf> {
@@ -43,13 +39,7 @@ impl Toolbox {
         self.host.find_tool(&self.dir, name)
     }
 
-    pub fn use_sudo(&mut self) {
-        self.sudo = self.host == Host::Linux;
-    }
-
-    pub fn wrap(&self, mut command: CommandSpec) -> CommandSpec {
-        let name = command.program.file_name().and_then(|name| name.to_str()).unwrap_or("");
-        command.elevated = self.sudo && USB_TOOLS.contains(&name);
+    pub fn wrap(&self, command: CommandSpec) -> CommandSpec {
         if let Some(lib_path) = &self.lib_path {
             command.env("LD_LIBRARY_PATH", lib_path)
         } else {

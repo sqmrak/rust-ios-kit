@@ -13,9 +13,7 @@ case "$arch" in x86_64 | arm64) ;; *) echo "unknown architecture $arch" >&2; exi
 
 suffix=""
 [[ "$os" == windows ]] && suffix=".exe"
-cli="${RIK_CLI_BINARY:-$root/target/release/rust-ios-kit$suffix}"
 gui="${RIK_GUI_BINARY:-$root/gui/target/release/rust-ios-kit-gui$suffix}"
-[[ -f "$cli" ]] || { echo "missing $cli, run cargo build --release" >&2; exit 1; }
 [[ -f "$gui" ]] || { echo "missing $gui, run cargo build --release in gui/" >&2; exit 1; }
 
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -n 1)"
@@ -34,7 +32,7 @@ case "$os" in
 linux)
     dir="$stage/$name"
     mkdir -p "$dir/bin/linux"
-    cp "$cli" "$gui" "$root/LICENSE" "$root/README.md" "$dir/"
+    cp "$gui" "$root/LICENSE" "$root/README.md" "$dir/"
     cp -R "$root/resources" "$dir/"
     cp -R "$root/bin/linux/$arch" "$dir/bin/linux/"
     install -m 755 "$root/gui/packaging/install-linux.sh" "$dir/install.sh"
@@ -46,7 +44,7 @@ linux)
 windows)
     dir="$stage/$name"
     mkdir -p "$dir/bin/windows/$arch"
-    cp "$cli" "$gui" "$root/LICENSE" "$root/README.md" "$dir/"
+    cp "$gui" "$root/LICENSE" "$root/README.md" "$dir/"
     cp -R "$root/resources" "$dir/"
     for tool in idevicerestore irecovery ideviceinfo; do
         [[ -f "$root/bin/windows/$arch/$tool.exe" ]] || { echo "missing $tool.exe, run scripts/windows_tools.sh" >&2; exit 1; }
@@ -66,7 +64,7 @@ windows)
 macos)
     app="$stage/image/rust-ios-kit.app/Contents"
     mkdir -p "$app/MacOS" "$app/Resources/bin"
-    cp "$cli" "$gui" "$app/MacOS/"
+    cp "$gui" "$app/MacOS/"
     cp -R "$root/resources" "$app/Resources/"
     cp -R "$root/bin/macos" "$app/Resources/bin/"
     cp "$root/gui/assets/icon.icns" "$app/Resources/rust-ios-kit.icns"

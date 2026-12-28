@@ -447,7 +447,6 @@ pub struct Entry {
     pub ecid: Option<String>,
     pub manual: bool,
     pub no_device: bool,
-    pub sshrd_menu: bool,
     pub pwned_recovery: bool,
 }
 
@@ -531,10 +530,6 @@ impl<'a> Detect<'a> {
             let text = self.tools.capture("irecovery", &["-q"]).unwrap_or_default();
             fields = parse_fields(&text);
             device.mode = field(&fields, "MODE").and_then(Mode::from_irecovery).unwrap_or(Mode::None);
-        }
-        if device.mode == Mode::None && self.entry.sshrd_menu {
-            crate::ui::log("sshrd-menu flag detected, assuming the device is in SSH ramdisk mode");
-            device.mode = Mode::Normal;
         }
         if device.mode == Mode::Recovery && self.entry.pwned_recovery {
             device.mode = Mode::Dfu;
