@@ -35,6 +35,14 @@ fetch futurerestore.zip https://github.com/futurerestore/futurerestore/releases/
 unzip -q futurerestore.zip futurerestore-v194.exe
 cp futurerestore-v194.exe "$dest/futurerestore.exe"
 
+# the builds above link against openssl 3, msys2 itself has moved on to 4
+ssl=libopenssl-3.6.5-1-x86_64.pkg.tar.zst
+fetch "$ssl" "https://repo.msys2.org/msys/x86_64/$ssl" \
+    05f6cc946f0dde3aecc3632007fa1d874e40720226117b750327bc2a01846325
+tar --zstd -xf "$ssl" usr/bin/msys-crypto-3.dll usr/share/licenses/libopenssl/LICENSE.txt
+cp usr/bin/msys-crypto-3.dll "$dest/"
+cp usr/share/licenses/libopenssl/LICENSE.txt "$dest/COPYING.openssl3"
+
 # these need posix headers, so they are built against the msys runtime
 msys=(env MSYSTEM=MSYS PATH=/usr/bin)
 
