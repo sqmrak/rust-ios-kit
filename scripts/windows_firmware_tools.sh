@@ -42,6 +42,8 @@ checkout iboot32 LukeZGD/iBoot32Patcher 1ff9bd14648efae691ed23ae0abb55a4635111e3
 "${msys[@]}" gcc -O2 -w -D_GNU_SOURCE -Wno-int-conversion -Iiboot32 iboot32/src/*.c -o "$dest/iBoot32Patcher.exe"
 
 checkout kernel64 LukeZGD/Kernel64Patcher 163481c337e70353e6b00b1538547f80be545e88
+# the msys headers already have an addr_t of another type
+sed -i 's/\baddr_t\b/pf_addr_t/g' kernel64/*.c
 "${msys[@]}" gcc -O2 -w -D_GNU_SOURCE kernel64/Kernel64Patcher.c -o "$dest/Kernel64Patcher.exe"
 
 checkout asr64 LukeZGD/asr64_patcher ee60c07d748caac176917cbebc378adb6c15d2c2
@@ -58,7 +60,7 @@ git -C img4 submodule update -q --init --depth 1 lzfse
 (
     cd img4
     "${msys[@]}" gcc -O2 -w -D_GNU_SOURCE -I. -Ilzfse/src -DiOS10 -DDER_MULTIBYTE_TAGS=1 -DDER_TAG_SIZE=8 \
-        '-D__unused=__attribute__((unused))' img4.c lzss.c libDER/{DER_Encode,DER_Decode,oids}.c \
+        '-D__unused=__attribute__((unused))' '-DERR_remove_state(x)=' img4.c lzss.c libDER/{DER_Encode,DER_Decode,oids}.c \
         libvfs/vfs_{file,mem,sub,enc,lzss,lzfse,img4}.c \
         lzfse/src/{lzfse_decode,lzfse_decode_base,lzfse_encode,lzfse_encode_base,lzfse_fse,lzvn_decode_base,lzvn_encode_base}.c \
         -o "$dest/img4.exe" -lcrypto
