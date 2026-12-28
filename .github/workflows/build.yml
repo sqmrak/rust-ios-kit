@@ -50,7 +50,7 @@ jobs:
             mingw-w64-ucrt-x86_64-libimobiledevice mingw-w64-ucrt-x86_64-libirecovery
             mingw-w64-ucrt-x86_64-idevicerestore mingw-w64-ucrt-x86_64-ideviceinstaller
             mingw-w64-ucrt-x86_64-libusbmuxd mingw-w64-ucrt-x86_64-libplist
-            mingw-w64-ucrt-x86_64-jq mingw-w64-ucrt-x86_64-aria2 openssh sshpass
+            mingw-w64-ucrt-x86_64-jq unzip openssh sshpass
       - name: Collect the windows helpers
         if: runner.os == 'Windows'
         shell: msys2 {0}
@@ -61,7 +61,7 @@ jobs:
         working-directory: bin/windows/x86_64
         run: |
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          foreach ($tool in 'ssh', 'sshpass', 'idevicerestore', 'irecovery', 'ideviceinfo', 'tsschecker') {
+          foreach ($tool in 'ssh', 'sshpass', 'idevicerestore', 'irecovery', 'ideviceinfo', 'idevice_id', 'iproxy', 'tsschecker') {
             $version = $tool -in 'ssh', 'sshpass'
             $flag = if ($version) { '-V' } else { '-h' }
             Write-Host "Checking $tool.exe $flag"
@@ -70,7 +70,30 @@ jobs:
               throw "$tool.exe exited with $LASTEXITCODE"
             }
           }
-          exit 0
+          & .\aria2c.exe --no-conf --version
+          if ($LASTEXITCODE -ne 0) { throw "aria2c.exe exited with $LASTEXITCODE" }
+      - name: Download with the staged aria2c
+        if: runner.os == 'Windows'
+        shell: python
+        working-directory: bin/windows/x86_64
+        run: |
+          import os
+          import subprocess
+          import tempfile
+          from http.server import HTTPServer, SimpleHTTPRequestHandler
+          from pathlib import Path
+
+          os.environ["PATH"] = os.path.join(os.environ["SystemRoot"], "System32")
+          with tempfile.TemporaryDirectory() as tmp, HTTPServer(("127.0.0.1", 0), SimpleHTTPRequestHandler) as server:
+              server.timeout = 10
+              url = f"http://127.0.0.1:{server.server_port}/SOURCES.txt"
+              output = Path(tmp) / "download.ipsw.part"
+              args = [str(Path("aria2c.exe").resolve()), "--no-conf", "--no-proxy=127.0.0.1",
+                      "--max-tries=1", "--timeout=5", "-d", tmp, "-o", output.name, url]
+              with subprocess.Popen(args) as child:
+                  server.handle_request()
+                  if child.wait(timeout=15) != 0 or output.read_bytes() != Path("SOURCES.txt").read_bytes():
+                      raise SystemExit("aria2c download failed")
       - name: Test window
         run: cargo test --locked --release
         working-directory: gui

@@ -9,7 +9,7 @@ dest="${1:-$root/bin/windows/x86_64}"
 mkdir -p "$dest"
 
 native=(idevice_id idevicebackup2 idevicediagnostics ideviceenterrecovery ideviceinfo idevicepair
-    idevicesyslog ideviceinstaller irecovery iproxy inetcat plistutil jq aria2c)
+    idevicesyslog ideviceinstaller irecovery iproxy inetcat plistutil jq)
 for name in "${native[@]}"; do
     cp "/ucrt64/bin/$name.exe" "$dest/"
 done
@@ -19,6 +19,17 @@ cp /ucrt64/bin/x86_64-w64-mingw32-idevicerestore.exe "$dest/idevicerestore.exe"
 for name in ssh scp sshpass; do
     cp "/usr/bin/$name.exe" "$dest/"
 done
+
+# the msys2 build loads legacy.dll at runtime, outside the PE import table
+aria=aria2-1.37.0-win-64bit-build1
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+curl -fsSL --proto '=https' -o "$work/aria.zip" \
+    "https://github.com/aria2/aria2/releases/download/release-1.37.0/$aria.zip"
+echo "67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288  $work/aria.zip" | sha256sum -c -
+unzip -q "$work/aria.zip" "$aria/aria2c.exe" "$aria/COPYING" -d "$work"
+cp "$work/$aria/COPYING" "$dest/COPYING.aria2"
+cp "$work/$aria/aria2c.exe" "$dest/aria2c.exe"
 
 # tsschecker is not packaged by msys2, the official build is pinned by hash
 curl -sSfL --proto '=https' -o "$dest/tsschecker.exe" \
@@ -44,8 +55,9 @@ done
 
 {
     echo "helpers built by msys2 (https://packages.msys2.org) and by 1Conan/tsschecker release 450"
+    echo "$aria https://github.com/aria2/aria2/releases/tag/release-1.37.0"
     echo "package sources and licenses are published next to each package"
-    pacman -Q | grep -E 'libimobiledevice|libirecovery|idevicerestore|ideviceinstaller|libusbmuxd|libplist|openssl|libzip|curl|jq|aria2|openssh|sshpass|msys2-runtime'
+    pacman -Q | grep -E 'libimobiledevice|libirecovery|idevicerestore|ideviceinstaller|libusbmuxd|libplist|openssl|libzip|curl|jq|openssh|sshpass|msys2-runtime'
 } > "$dest/SOURCES.txt"
 
 echo "$dest"

@@ -46,17 +46,25 @@ windows)
     mkdir -p "$dir/bin/windows/$arch"
     cp "$gui" "$root/LICENSE" "$root/README.md" "$dir/"
     cp -R "$root/resources" "$dir/"
-    for tool in idevicerestore irecovery ideviceinfo; do
-        [[ -f "$root/bin/windows/$arch/$tool.exe" ]] || { echo "missing $tool.exe, run scripts/windows_tools.sh" >&2; exit 1; }
+    helpers="$root/bin/windows/$arch"
+    for tool in idevicerestore irecovery ideviceinfo idevice_id iproxy ssh scp sshpass \
+        idevicebackup2 idevicediagnostics ideviceenterrecovery idevicepair idevicesyslog \
+        ideviceinstaller inetcat plistutil jq aria2c tsschecker; do
+        [[ -s "$helpers/$tool.exe" ]] || { echo "missing or empty $tool.exe, run scripts/windows_tools.sh" >&2; exit 1; }
     done
+    [[ -s "$helpers/COPYING.aria2" ]] || { echo "missing aria2 license, run scripts/windows_tools.sh" >&2; exit 1; }
+    mkdir -p "$dir/docs"
+    cp "$root/docs/limits.md" "$dir/docs/"
     cp "$root/bin/windows/README.md" "$dir/bin/windows/"
-    cp -R "$root/bin/windows/$arch/." "$dir/bin/windows/$arch/"
+    cp -R "$helpers/." "$dir/bin/windows/$arch/"
     licenses "$dir"
     # zip tools add to an existing archive, so build a new one and move it over
     if command -v 7z >/dev/null; then
         (cd "$stage" && 7z a -tzip -bd "$name.zip" "$name" >/dev/null)
+        7z t -bd "$stage/$name.zip" >/dev/null
     else
         (cd "$stage" && zip -qr "$name.zip" "$name")
+        unzip -tq "$stage/$name.zip" >/dev/null
     fi
     mv -f "$stage/$name.zip" "$out/$name.zip"
     echo "$out/$name.zip"

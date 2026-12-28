@@ -161,7 +161,11 @@ pub fn download(paths: &Paths, platform: &Platform, url: &str, dest: &Path) -> R
     crate::ui::print(&format!("* If you want to download it yourself, here is the link: {}", url));
     let partial = dest.with_extension(format!("{}part", dest.extension().and_then(|e| e.to_str()).map(|e| format!("{}.", e)).unwrap_or_default()));
     let _ = fs::remove_file(&partial);
-    let aria = shell::which("aria2c").or_else(|| platform.optional_tool(paths, "aria2c"));
+    let aria = if platform.host == crate::platform::Host::Windows {
+        platform.optional_tool(paths, "aria2c")
+    } else {
+        shell::which("aria2c").or_else(|| platform.optional_tool(paths, "aria2c"))
+    };
     let result = if let Some(aria) = aria {
         let mut command = CommandSpec::new(aria);
         let lib = platform.tool_dir(paths)?.join("lib");
