@@ -266,6 +266,19 @@ pub fn extract_all(ipsw: &Path, dest: &Path) -> Result<()> {
     }
 }
 
+pub fn extract_without(ipsw: &Path, dest: &Path, patterns: &[&str]) -> Result<()> {
+    fs::create_dir(dest)?;
+    if cfg!(windows) {
+        let mut command = CommandSpec::new("tar.exe").arg("-xf").arg(ipsw).arg("-C").arg(dest);
+        for pattern in patterns {
+            command = command.args(["--exclude", pattern]);
+        }
+        command.run_streamed()
+    } else {
+        CommandSpec::new("unzip").args(["-q", "-o"]).arg(ipsw).arg("-x").args(patterns).arg("-d").arg(dest).run_streamed()
+    }
+}
+
 pub fn archive_has(ipsw: &Path, member: &str) -> bool {
     let command = if cfg!(windows) {
         CommandSpec::new("tar.exe").arg("-tf")

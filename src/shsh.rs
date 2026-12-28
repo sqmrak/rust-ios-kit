@@ -141,7 +141,11 @@ pub fn save_apnonce(
     command = command
         .args(["-d", &device.product, "-i", &version, "-e", &ecid.to_string(), "-m"])
         .arg(manifest)
-        .args(["-o", "-s", "-B", &format!("{}ap", device.model), "-g", "0x1111111111111111", "--apnonce", apnonce]);
+        .args(["-o", "-s", "-B", &format!("{}ap", device.model), "--apnonce", apnonce]);
+    // a12 and newer entangle the generator, only the nonce itself can be asked for
+    if device.proc() <= device::PROC_CHECKM8 {
+        command = command.args(["-g", "0x1111111111111111"]);
+    }
     let tmp = paths.tmp.join("shsh-apnonce");
     fs::remove_dir(&tmp)?;
     fs::create_dir(&tmp)?;

@@ -156,9 +156,13 @@ impl<'a> Session<'a> {
         product.starts_with("AppleTV2,")
             || product.starts_with("AppleTV3,")
             || (self.device.proc() > 1 && self.device.proc() <= device::PROC_CHECKM8 && product != "iPod2,1")
+            || self.device.usbliter8()
     }
 
     fn just_boot(&mut self) -> Result<()> {
+        if self.device.usbliter8() {
+            return self.just_boot_a12a13();
+        }
         let build = match &self.opts.build_id {
             Some(build) => build.clone(),
             None => actions::read_build_id()?,
@@ -174,6 +178,23 @@ impl<'a> Session<'a> {
             let dir = ramdisk.prepare()?;
             ramdisk.boot_just(&dir)
         }
+    }
+
+    fn just_boot_a12a13(&mut self) -> Result<()> {
+        let product = self.device.product.clone();
+        let folders = crate::a12a13::boot_folders(self.paths, &product);
+        if folders.is_empty() {
+            return Err(Error::new("there are no boot files for this device")
+                .hint("* They are saved by a tethered restore from this computer"));
+        }
+        let mut items: Vec<&str> = folders.iter().map(String::as_str).collect();
+        items.push("Go Back");
+        let choice = self.select("Just Boot", &items)?;
+        let Some(folder) = folders.get(choice) else {
+            return Ok(());
+        };
+        restore::pwn_dfu(self.paths, self.platform, self.tools, &self.device, self.opts.pwned_dfu)?;
+        crate::a12a13::send(self.tools, &self.paths.saved.join(&product).join(folder).join("iBSS.boot"))
     }
 
     fn enter_pwned(&mut self) -> Result<()> {
@@ -193,7 +214,7 @@ impl<'a> Session<'a> {
             for (version, _) in device::ota_images(&self.device.product) {
                 items.push(format!("iOS {}", version));
             }
-            if self.device.is_32bit() && matches!(self.device.proc(), 5 | 6) {
+            if (self.device.is_32bit() && matches!(self.device.proc(), 5 | 6)) || self.device.usbliter8() {
                 items.push("Tethered Restore".to_string());
             }
             if self.device.can_drav6() {
@@ -236,6 +257,9 @@ impl<'a> Session<'a> {
             } else if items[choice] == "Enter iOS Version" || tethered {
                 if tethered {
                     ui::warn("A tethered restore requires pwnDFU and wipes the device");
+                    if self.device.usbliter8() {
+                        ui::print("* Supported iOS versions: 14.0 to 16.6.1, A13 from 13.4");
+                    }
                 }
                 let version = ui::read_line("Enter the iOS version (eg. 10.3.3): ")?;
                 self.pick_version(version.trim())
@@ -247,6 +271,13 @@ impl<'a> Session<'a> {
             match picked {
                 Ok(()) => {
                     self.target.tethered = tethered;
+                    if tethered && self.device.usbliter8() {
+                        if let Err(error) = self.pick_a12a13_base() {
+                            ui::report(&error);
+                            ui::pause()?;
+                            continue;
+                        }
+                    }
                     if self.run_restore()? {
                         self.refresh()?;
                     }
@@ -372,6 +403,8 @@ impl<'a> Session<'a> {
         }
         if self.target.drav6 {
             self.restore_drav6()?;
+        } else if self.target.tethered && self.device.usbliter8() {
+            self.restore_a12a13()?;
         } else if self.target.tethered {
             self.restore_tethered()?;
         } else if self.target.signed {
@@ -512,6 +545,77 @@ impl<'a> Session<'a> {
             let ibss = restore::patch_ibss(self.paths, self.platform, self.tools, &self.device)?;
             self.tools.run("irecovery", &["-f", &ibss.display().to_string()])?;
         }
+        Ok(())
+    }
+
+    // the base is the newest signed release, its boot chain stays in the image
+    fn pick_a12a13_base(&mut self) -> Result<()> {
+        if !crate::a12a13::supports(&self.device.product, &self.target.version) {
+            return Err(Error::new(format!(
+                "a tethered restore of {} to iOS {} is not supported",
+                self.device.product, self.target.version
+            )));
+        }
+        let product = self.device.product.clone();
+        let latest = ipsw::firmwares(self.platform, &product)?
+            .into_iter()
+            .filter(|firmware| firmware.signed)
+            .max_by_key(|firmware| {
+                firmware.version.split('.').map(|part| part.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>()
+            })
+            .ok_or_else(|| Error::new("no signed version was found for this device"))?;
+        let prompt = format!("Enter the path to the iOS {} base IPSW (press Enter to download it): ", latest.version);
+        let path = ui::read_line(&prompt)?;
+        let base = if path.trim().is_empty() {
+            restore::download_only(self.paths, self.platform, &self.device, &latest.version, &latest.build)?
+        } else {
+            let base = restore::local_target(self.paths, &product, std::path::Path::new(path.trim()), self.opts.skip_verify)?;
+            if base.build != latest.build {
+                return Err(Error::new(format!(
+                    "the base IPSW is build {}, the signed one is {} ({})",
+                    base.build, latest.version, latest.build
+                )));
+            }
+            base.ipsw.ok_or_else(|| Error::new("no base IPSW was selected"))?
+        };
+        self.target.signed = false;
+        self.target.base_version = latest.version;
+        self.target.base_build = latest.build;
+        self.target.base_ipsw = Some(base);
+        Ok(())
+    }
+
+    fn restore_a12a13(&mut self) -> Result<()> {
+        restore::pwn_dfu(self.paths, self.platform, self.tools, &self.device, self.opts.pwned_dfu)?;
+        let source = self.target.ipsw.clone().ok_or_else(|| Error::new("no target IPSW was selected"))?;
+        let base = self.target.base_ipsw.clone().ok_or_else(|| Error::new("no base IPSW was selected"))?;
+        let custom = crate::a12a13::prepare(
+            self.paths, self.platform, self.tools, &self.device,
+            &crate::a12a13::Sources { target: &source, base: &base, version: &self.target.version, build: &self.target.build },
+        )?;
+        let boot = crate::a12a13::boot_folder(self.paths, &self.device.product, &self.target.version, &self.target.build);
+        if !self.opts.pwned_recovery {
+            crate::a12a13::send(self.tools, &boot.join("iBSS.patch"))?;
+        }
+        restore::wait_for_mode(self.tools, Mode::Recovery, 50)?;
+        self.refresh()?;
+        let mut target = self.target.clone();
+        target.ipsw = Some(custom);
+        target.custom = None;
+        if target.major() >= 16 {
+            restore::restore_target(self.paths, self.platform, self.tools, &self.device, &target)?;
+        } else {
+            let apnonce = shsh::device_with_apnonce(self.tools)
+                .ok_or_else(|| Error::new("could not read the AP nonce of the device"))?;
+            let blob = shsh::save_apnonce(
+                self.paths, self.platform, self.tools, &self.device,
+                &self.target.base_version, &self.target.base_build, &apnonce,
+            )?;
+            target.shsh = Some(blob);
+            let extra = vec!["--skip-cryptex".to_string(), "--skip-ibec".to_string()];
+            restore::restore_futurerestore(self.paths, self.platform, self.tools, &self.device, &target, &extra)?;
+        }
+        ui::print(&format!("* The device boots only through Just Boot with boot_{}_{} from now on", self.target.version, self.target.build));
         Ok(())
     }
 
