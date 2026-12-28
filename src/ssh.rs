@@ -3,7 +3,7 @@ use crate::error::{Error, Result};
 use crate::shell::CommandSpec;
 use crate::tools::Toolbox;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 const KNOWN_HOSTS_OPTION: &str = if cfg!(windows) {
@@ -26,12 +26,15 @@ impl Drop for Forward {
     }
 }
 
-pub fn forward(tools: &Toolbox, paths: &Paths, local_port: u16, device_port: u16) -> Result<Forward> {
-    let iproxy = tools.path("iproxy")?;
-    let child = Command::new(iproxy)
-        .arg(local_port.to_string())
-        .arg(device_port.to_string())
+pub fn forward(tools: &Toolbox, _paths: &Paths, local_port: u16, device_port: u16) -> Result<Forward> {
+    // an existing listener would satisfy the readiness check before iproxy can bind
+    let probe = std::net::TcpListener::bind(("127.0.0.1", local_port))
+        .map_err(|e| Error::new(format!("cannot bind local port {}: {}", local_port, e)))?;
+    let iproxy = tools.command("iproxy")?;
+    drop(probe);
+    let child = iproxy.command()
         .args(["-s", "127.0.0.1"])
+        .arg(format!("{}:{}", local_port, device_port))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -41,16 +44,23 @@ pub fn forward(tools: &Toolbox, paths: &Paths, local_port: u16, device_port: u16
     // iproxy prints nothing useful on success; wait until the socket answers or the child exits
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(3) {
-        if std::net::TcpStream::connect(("127.0.0.1", local_port)).is_ok() {
-            return Ok(guard);
-        }
         if let Some(status) = guard.child.try_wait().map_err(|e| Error::new(e.to_string()))? {
             return Err(Error::new(format!("iproxy exited with {}", status)));
         }
+        if std::net::TcpStream::connect(("127.0.0.1", local_port)).is_ok() {
+            return Ok(guard);
+        }
         std::thread::sleep(Duration::from_millis(100));
     }
-    let _ = paths;
     Err(Error::new(format!("iproxy did not open local port {}", local_port)))
+}
+
+fn client(tools: &Toolbox, program: &Path, password: &str) -> Result<CommandSpec> {
+    if password.is_empty() {
+        return Ok(tools.wrap(CommandSpec::new(program)));
+    }
+    // keep the password out of process listings and leave stdin for file transfers
+    Ok(tools.command("sshpass")?.arg("-e").env("SSHPASS", password).arg(program))
 }
 
 pub fn ssh(
@@ -60,13 +70,7 @@ pub fn ssh(
     password: &str,
     command: &str,
 ) -> Result<String> {
-    let ssh = tools.ssh()?;
-    let mut cmd = if password.is_empty() {
-        tools.wrap(CommandSpec::new(&ssh))
-    } else {
-        CommandSpec::new(tools.path("sshpass")?).args(["-p", password]).arg(&ssh)
-    };
-    cmd = cmd
+    let cmd = client(tools, &tools.ssh()?, password)?
         .args(["-F"])
         .arg(&tools.ssh_config)
         .args(["-o", "StrictHostKeyChecking=no", "-o", KNOWN_HOSTS_OPTION, "-o", "ConnectTimeout=5"])
@@ -86,13 +90,7 @@ pub fn scp(
     files: &[&Path],
     dest: &str,
 ) -> Result<()> {
-    let scp = tools.scp()?;
-    let mut cmd = if password.is_empty() {
-        tools.wrap(CommandSpec::new(&scp))
-    } else {
-        CommandSpec::new(tools.path("sshpass")?).args(["-p", password]).arg(&scp)
-    };
-    cmd = cmd
+    let mut cmd = client(tools, &tools.scp()?, password)?
         .args(["-F"])
         .arg(&tools.ssh_config)
         .args(["-o", "StrictHostKeyChecking=no", "-o", KNOWN_HOSTS_OPTION, "-P", &port.to_string()]);
@@ -135,13 +133,7 @@ pub fn send_tar(
     } else {
         (bytes, format!("tar -xvf - -C {}", root))
     };
-    let ssh = tools.ssh()?;
-    let mut cmd = if password.is_empty() {
-        tools.wrap(CommandSpec::new(&ssh))
-    } else {
-        CommandSpec::new(tools.path("sshpass")?).args(["-p", password]).arg(&ssh)
-    };
-    cmd = cmd
+    let cmd = client(tools, &tools.ssh()?, password)?
         .args(["-F"])
         .arg(&tools.ssh_config)
         .args(["-o", "StrictHostKeyChecking=no", "-o", KNOWN_HOSTS_OPTION])
@@ -153,13 +145,7 @@ pub fn send_tar(
 }
 
 pub fn ssh_command(tools: &Toolbox, port: u16, user: &str, password: &str, command: &str) -> Result<CommandSpec> {
-    let ssh = tools.ssh()?;
-    let mut cmd = if password.is_empty() {
-        tools.wrap(CommandSpec::new(&ssh))
-    } else {
-        CommandSpec::new(tools.path("sshpass")?).args(["-p", password]).arg(&ssh)
-    };
-    cmd = cmd
+    let cmd = client(tools, &tools.ssh()?, password)?
         .args(["-F"])
         .arg(&tools.ssh_config)
         .args(["-o", "StrictHostKeyChecking=no", "-o", KNOWN_HOSTS_OPTION])
@@ -170,13 +156,7 @@ pub fn ssh_command(tools: &Toolbox, port: u16, user: &str, password: &str, comma
 }
 
 pub fn capture_bytes(tools: &Toolbox, port: u16, user: &str, password: &str, command: &str) -> Result<Vec<u8>> {
-    let ssh = tools.ssh()?;
-    let mut cmd = if password.is_empty() {
-        tools.wrap(CommandSpec::new(&ssh))
-    } else {
-        CommandSpec::new(tools.path("sshpass")?).args(["-p", password]).arg(&ssh)
-    };
-    cmd = cmd
+    let cmd = client(tools, &tools.ssh()?, password)?
         .args(["-F"])
         .arg(&tools.ssh_config)
         .args(["-o", "StrictHostKeyChecking=no", "-o", KNOWN_HOSTS_OPTION])

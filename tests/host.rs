@@ -216,3 +216,34 @@ fn window_language_and_removed_terminal_flags() {
         assert!(rik::options::parse(vec![flag.to_string()]).is_err());
     }
 }
+
+#[test]
+fn windows_ssh_rejects_busy_ports_and_keeps_passwords_out_of_arguments() {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut paths = rik::config::Paths::discover().unwrap();
+    let dir = std::env::temp_dir().join(format!("rik-forward-{}", std::process::id()));
+    paths.bin = dir.clone();
+    paths.tmp = dir.join("tmp");
+    std::fs::create_dir_all(&paths.tmp).unwrap();
+    let mut platform = rik::platform::Platform::detect().unwrap();
+    platform.host = rik::platform::Host::Windows;
+    let bin = platform.tool_dir(&paths).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    for file in ["sshpass.exe", "ssh.exe"] {
+        std::fs::write(bin.join(file), []).unwrap();
+    }
+    let tools = rik::tools::Toolbox::new(&paths, &platform).unwrap();
+    let result = rik::ssh::forward(&tools, &paths, port, 22);
+    assert!(result.err().is_some_and(|e| e.message.contains(&port.to_string())));
+
+    let cmd = rik::ssh::ssh_command(&tools, port, "root", "test password", "pwd").unwrap();
+    assert_eq!(cmd.program, bin.join("sshpass.exe"));
+    assert_eq!(cmd.args[0], "-e");
+    assert!(!cmd.display().contains("test password"));
+    assert!(cmd.env.iter().any(|(key, value)| key == "SSHPASS" && value == "test password"));
+    let key = rik::ssh::ssh_command(&tools, port, "root", "", "pwd").unwrap();
+    assert_eq!(key.program, bin.join("ssh.exe"));
+    assert!(key.env.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -71,19 +71,17 @@ impl CommandSpec {
 
     pub fn display(&self) -> String {
         let mut text = quote(&self.program);
-        let secret = self
-            .program
-            .file_name()
-            .map(|name| name.to_string_lossy().ends_with("sshpass"))
-            .unwrap_or(false);
-        for arg in &self.args {
-            text.push(' ');
-            let arg_text = arg.to_string_lossy();
-            if secret && arg_text.starts_with("-p") && arg_text.len() > 2 {
-                text.push_str("-p***");
-            } else {
-                text.push_str(&quote(arg));
+        let sshpass = self.program.file_stem().is_some_and(|name| name.eq_ignore_ascii_case("sshpass"));
+        let mut args = self.args.iter();
+        if sshpass && self.args.first().is_some_and(|arg| arg.to_string_lossy().starts_with("-p")) {
+            if args.next().unwrap() == "-p" {
+                args.next();
             }
+            text.push_str(" -p***");
+        }
+        for arg in args {
+            text.push(' ');
+            text.push_str(&quote(arg));
         }
         text
     }
@@ -255,6 +253,17 @@ pub fn capture(program: impl Into<PathBuf>, args: &[&str]) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sshpass_passwords_stay_out_of_logs() {
+        for name in ["sshpass", "bin/SSHPASS.EXE"] {
+            for args in [vec!["-p", "private value"], vec!["-pprivate value"]] {
+                let line = CommandSpec::new(name).args(args).args(["ssh", "-p", "22"]).display();
+                assert!(!line.contains("private"));
+                assert!(line.ends_with("ssh -p 22"));
+            }
+        }
+    }
 
     #[test]
     fn quotes_only_when_needed() {
