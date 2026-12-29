@@ -173,7 +173,7 @@ pub fn download(paths: &Paths, platform: &Platform, url: &str, dest: &Path) -> R
             command = command.env("LD_LIBRARY_PATH", lib);
         }
         command
-            .args(["--no-conf", "--download-result=hide", "-c", "-s", "16", "-x", "16", "-k", "1M", "-j", "1"])
+            .args(["--no-conf", "--download-result=hide", "--timeout=15", "--connect-timeout=15", "-c", "-s", "16", "-x", "16", "-k", "1M", "-j", "1"])
             .arg("-d")
             .arg(partial.parent().unwrap_or(paths.tmp.as_path()))
             .arg("-o")
