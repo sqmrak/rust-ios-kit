@@ -50,8 +50,8 @@ windows)
     for tool in idevicerestore irecovery ideviceinfo idevice_id iproxy ssh scp sshpass \
         idevicebackup2 idevicediagnostics ideviceenterrecovery idevicepair idevicesyslog \
         ideviceinstaller inetcat plistutil jq aria2c tsschecker \
-        xpwntool ipsw hfsplus dmg ticket validate powdersn0w futurerestore iBoot32Patcher Kernel64Patcher \
-        asr64_patcher ios5nandpatcher bspatch img4 pzb gaster; do
+        ipsw hfsplus dmg ticket validate powdersn0w futurerestore kairos reimagine Kernel64Patcher \
+        hacktivated asr64_patcher bspatch img4 pzb gaster pwnagetool; do
         [[ -s "$helpers/$tool.exe" ]] || { echo "missing or empty $tool.exe, run scripts/windows_tools.sh" >&2; exit 1; }
     done
     [[ -s "$helpers/COPYING.aria2" ]] || { echo "missing aria2 license, run scripts/windows_tools.sh" >&2; exit 1; }

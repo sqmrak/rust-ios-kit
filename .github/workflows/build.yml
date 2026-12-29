@@ -64,7 +64,7 @@ jobs:
         run: |
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           foreach ($tool in 'ssh', 'sshpass', 'idevicerestore', 'irecovery', 'ideviceinfo', 'idevice_id', 'iproxy', 'tsschecker',
-                             'xpwntool', 'ipsw', 'hfsplus', 'powdersn0w', 'img4', 'pzb', 'gaster') {
+                             'ipsw', 'hfsplus', 'powdersn0w', 'img4', 'pzb', 'gaster', 'hacktivated') {
             $version = $tool -in 'ssh', 'sshpass'
             $flag = if ($version) { '-V' } else { '-h' }
             Write-Host "Checking $tool.exe $flag"
@@ -73,8 +73,8 @@ jobs:
               throw "$tool.exe exited with $LASTEXITCODE"
             }
           }
-          # these two print their usage and exit with -1
-          foreach ($pair in @(@('futurerestore', '--latest-sep'), @('iBoot32Patcher', '--logo4'))) {
+          # these print their usage and exit with an error
+          foreach ($pair in @(@('futurerestore', '--latest-sep'), @('kairos', '--retag'), @('reimagine', '-i'), @('pwnagetool', '-l'))) {
             $tool, $option = $pair
             $usage = (& ".\$tool.exe" -h 2>&1) -join "`n"
             if (!$usage.Contains($option)) { throw "$tool.exe printed no usage" }

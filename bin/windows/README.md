@@ -7,18 +7,19 @@ downloads use the [aria2 1.37.0 win64 build](https://github.com/aria2/aria2/rele
 with WinTLS. the bundled `aria2c.exe` takes precedence over `PATH`.
 
 [windows_firmware_tools.sh](../../scripts/windows_firmware_tools.sh) adds
-the firmware tools. xpwntool, ipsw, hfsplus, dmg, ticket and validate come
+the firmware tools. ipsw, hfsplus, dmg, ticket and validate come
 from [daibutsuCFW](https://github.com/LukeZGD/daibutsuCFW), powdersn0w from
 [powdersn0w_pub](https://github.com/LukeZGD/powdersn0w_pub) and
 futurerestore 194 from [futurerestore](https://github.com/futurerestore/futurerestore).
-iBoot32Patcher, Kernel64Patcher, asr64_patcher, ios5nandpatcher, bspatch,
-img4, pzb and gaster are built from pinned commits. gaster reaches a DFU
-device through libusb, which needs a WinUSB driver for that device.
+kairos, reimagine, Kernel64Patcher, hacktivated, pwnagetool, asr64_patcher,
+bspatch, img4, pzb and gaster are built from pinned commits. gaster and
+pwnagetool reach a DFU device through libusb, which needs a WinUSB driver
+for that device.
 
-primepwn, iBootPatch, iBootpatch2, iBoot64Patcher, kerneldiff, sepfix,
-restoredpatcher, ipx_restored_patcher, libimg4_patcher, trustcache,
-apfs-tool, ldid, KPlooshFinder and img4tool are absent. put your own `.exe`
-files into `x86_64/` or add them to `PATH`.
+iBootPatch, iBootpatch2, iBoot64Patcher, Kernel64Patcher2, kerneldiff, sepfix,
+dtpatcher, restoredpatcher, ipx_restored_patcher, libimg4_patcher, trustcache,
+apfs-tool, ldid, irecoverycheck, KPlooshFinder and img4tool are absent. put
+your own `.exe` files into `x86_64/` or add them to `PATH`.
 
 direct USB access in normal mode needs Apple Mobile Device Support.
 if detection fails, the kit runs `idevice_id -l` after the recovery check.

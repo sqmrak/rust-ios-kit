@@ -24,7 +24,7 @@ checkout() {
 # msys2 builds published by the authors, their dlls are collected by the caller
 fetch xpwn.zip https://github.com/LukeZGD/daibutsuCFW/releases/download/latest/xpwn_win.zip \
     c2143fc411f2c388d5a833c1d899b09295f35cf4701917cfbc1505a55b2e9bc0
-unzip -q xpwn.zip xpwntool.exe ipsw.exe hfsplus.exe dmg.exe ticket.exe validate.exe -d "$dest"
+unzip -q xpwn.zip ipsw.exe hfsplus.exe dmg.exe ticket.exe validate.exe -d "$dest"
 fetch powder.zip https://github.com/LukeZGD/powdersn0w_pub/releases/download/latest/powdersn0w_win.zip \
     0cea603cdac732a7dcc86af455d6d768f725c10354833a159cacdeb053352914
 unzip -q powder.zip powdersn0w_win.exe
@@ -46,19 +46,47 @@ cp usr/share/licenses/libopenssl/LICENSE.txt "$dest/COPYING.openssl3"
 # these need posix headers, so they are built against the msys runtime
 msys=(env MSYSTEM=MSYS PATH=/usr/bin)
 
-checkout iboot32 LukeZGD/iBoot32Patcher 1ff9bd14648efae691ed23ae0abb55a4635111e3
-"${msys[@]}" gcc -O2 -w -D_GNU_SOURCE -Wno-int-conversion -Iiboot32 iboot32/src/*.c -o "$dest/iBoot32Patcher.exe"
-
-checkout kernel64 LukeZGD/Kernel64Patcher 163481c337e70353e6b00b1538547f80be545e88
 # the msys headers already have an addr_t of another type
-sed -i 's/\baddr_t\b/pf_addr_t/g' kernel64/*.c
+rename_addr() {
+    find "$1" -name '*.[ch]' -exec sed -i 's/\baddr_t\b/pf_addr_t/g' {} +
+}
+
+checkout kernel64 justtestingafewthings/Kernel64Patcher 77e23e67e354273e48078b2a123090211127a955
+rename_addr kernel64
 "${msys[@]}" gcc -O2 -w -D_GNU_SOURCE kernel64/Kernel64Patcher.c -o "$dest/Kernel64Patcher.exe"
+
+checkout kairos justtestingafewthings/kairos a07b691c4dc81b3524c7e713309f7715f413cce4
+rename_addr kairos
+(
+    cd kairos
+    # msys has no sys/syscall.h, the source only takes the darwin number of getpgid from it
+    mkdir -p shim/sys
+    echo '#define SYS_getpgid 151' > shim/sys/syscall.h
+    "${msys[@]}" gcc -O2 -w -D_GNU_SOURCE -Ishim -Iinclude -Iarm32 -DNOT_DARWIN -Wno-multichar \
+        main.c imageio.c arm32_dispatch.c arm32/{driver,finders,functions,patchers,nandchips,ppnpools}.c \
+        dfuuart.c kaslr64.c watchkaslr.c watchimage.c watchpatch.c watchoptions.c \
+        patchfinder64.c newpatch.c decoders.c instructions.c -o "$dest/kairos.exe"
+)
+
+checkout reimagine justtestingafewthings/reimagine 7e268451472e3ff73102b5c6443cd69cda982fde
+(
+    cd reimagine
+    "${msys[@]}" gcc -O2 -w -std=c99 -D_GNU_SOURCE -DLODEPNG_NO_COMPILE_CPP -DLODEPNG_NO_COMPILE_DISK \
+        -I. -Ivendor -Ivendor/bearssl/inc -Ivendor/bearssl/src \
+        {main,helper,lzss,aes,des,sha,asr,container,common,rawdump,cli,codec,der,dt,ibootim}.c \
+        {img3,img4,img4edit,keys,nor,plist,verify}.c vendor/*.c vendor/lzfse/*.c vendor/bearssl/src/*.c \
+        -o "$dest/reimagine.exe"
+)
+
+checkout hacktivated justtestingafewthings/hacktivated 4c918d1e31f26bd650b543d4fb9c76d26be275d7
+(
+    cd hacktivated
+    "${msys[@]}" gcc -O2 -w -D_GNU_SOURCE {main,macho,arm,native,legacy,six,mad,macho64,arm64,strat64,attributes}.c \
+        -o "$dest/hacktivated.exe"
+)
 
 checkout asr64 LukeZGD/asr64_patcher ee60c07d748caac176917cbebc378adb6c15d2c2
 "${msys[@]}" gcc -O2 -w -D_GNU_SOURCE asr64/asr64_patcher.c -o "$dest/asr64_patcher.exe"
-
-checkout nand evi0s/ios5nandpatcher 38a44214f050f42a5f537d00bb5576b96b29a7fd
-"${msys[@]}" gcc -O2 -w -D_GNU_SOURCE nand/{main,common,iboot,kernel}.c -o "$dest/ios5nandpatcher.exe"
 
 checkout bsdiff LukeZGD/bsdiff 93a8bd46232d3fdbcb1a2ebd3f5fd50a21cda387
 "${msys[@]}" gcc -O2 -w -D_GNU_SOURCE bsdiff/bspatch/bspatch.c -o "$dest/bspatch.exe" -lbz2
@@ -88,6 +116,29 @@ flags=(-O2 -w -D_GNU_SOURCE -Ilibgeneral/include -Ifragmentzip/include -Ipzb/pzb
     libgeneral/libgeneral/exception.cpp -o "$dest/pzb.exe" -lcurl -lz
 
 # libusb exists only for the native toolchain
+checkout pwnagetool justtestingafewthings/pwnagetool d7e5eb980240086ae60cd4c593f66e64fce2bbe3
+(
+    cd pwnagetool
+    # mingw lacks both, geteuid sits behind a macos only check that is never true here
+    cat > mingw.h <<'SHIM'
+#include <ctype.h>
+#include <string.h>
+#define geteuid() 0
+static inline char *strcasestr(const char *text, const char *part) {
+    size_t length = strlen(part);
+    for (; *text; text++) {
+        size_t i = 0;
+        while (i < length && tolower((unsigned char)text[i]) == tolower((unsigned char)part[i])) i++;
+        if (i == length) return (char *)text;
+    }
+    return length ? NULL : (char *)text;
+}
+SHIM
+    gcc -O2 -w -std=gnu99 -include mingw.h -I/ucrt64/include/libusb-1.0 {pwnagetool,usb,dfu,config,checkm8_a8,exec,decrypt,boot,demote,postpwn,reset}.c \
+        {external,legacy,checkm8_a6_a7,checkm8_8947_watch,sigpatch,pwnage2,payload,util,machook}.c \
+        -o "$dest/pwnagetool.exe" -lusb-1.0 -pthread
+)
+
 checkout gaster LukeZGD/gaster f91d322e0feaf3ceb4f800b5ece8f0423d3f57dd
 (
     cd gaster
