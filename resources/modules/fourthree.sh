@@ -21,7 +21,7 @@ ipsw_prepare_fourthree() {
     log "RestoreDeviceTree"
     iv=$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "DeviceTree") | .iv')
     key=$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "DeviceTree") | .key')
-    "$dir/xpwntool" RestoreDeviceTree RestoreDeviceTree.dec -iv $iv -k $key -decrypt
+    "$dir/reimagine" RestoreDeviceTree RestoreDeviceTree.dec $(img3_decrypt_args RestoreDeviceTree $iv $key)
     $bspatch RestoreDeviceTree.dec Downgrade/RestoreDeviceTree $bpatch/RestoreDeviceTree.patch
     for getcomp in "${comps[@]}"; do
         name=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "'$getcomp'") | .filename')
@@ -37,7 +37,7 @@ ipsw_prepare_fourthree() {
             download_with_pzb "$url" "${path}$name" "$name"
             cp $name $saved_path/
         fi
-        "$dir/xpwntool" $name $getcomp.dec -iv $iv -k $key -decrypt
+        "$dir/reimagine" $name $getcomp.dec $(img3_decrypt_args $name $iv $key)
         case $getcomp in
             "AppleLogo" )
                 getcomp="applelogo"
@@ -58,11 +58,6 @@ ipsw_prepare_fourthree() {
             "iBoot" )
                 mv iBoot.dec iBoot.dec0
                 $bspatch iBoot.dec0 iBoot.dec $bpatch/iBoot.${device_model}ap.RELEASE.patch
-                #"$dir/xpwntool" iBoot.dec0 iBoot.dec2
-                #"$dir/iBoot32Patcher" iBoot.dec2 iBoot.patched --rsa -b "rd=disk0s3 -v amfi=0xff cs_enforcement_disable=1 pio-error=0"
-                #"$dir/xpwntool" iBoot.patched iBoot.dec -t iBoot.dec0
-                #echo "0000010: 626F" | xxd -r - iBoot.dec
-                #echo "0000020: 626F" | xxd -r - iBoot.dec
             ;;
         esac
         mv $getcomp.dec $path/${getcomp}B.img3
@@ -85,17 +80,17 @@ ipsw_prepare_fourthree_part2() {
         iv=$(echo $device_fw_key_base | $jq -j '.keys[] | select(.image == "Kernelcache") | .iv')
         key=$(echo $device_fw_key_base | $jq -j '.keys[] | select(.image == "Kernelcache") | .key')
         file_extract_from_archive "$ipsw_base_path.ipsw" kernelcache.release.$device_model
-        "$dir/xpwntool" kernelcache.release.$device_model kernelcache.dec -iv $iv -k $key
+        "$dir/reimagine" kernelcache.release.$device_model kernelcache.dec $(img3_decrypt_args kernelcache.release.$device_model $iv $key) -x -r
         $bspatch kernelcache.dec kernelcache.patched $bpatch/kernelcache.release.patch
-        "$dir/xpwntool" kernelcache.patched kernelcachb -t kernelcache.release.$device_model -iv $iv -k $key
-        "$dir/xpwntool" kernelcachb $saved_path/Kernelcache -iv $iv -k $key -decrypt
+        img3_kernel_repack kernelcache.patched kernelcachb kernelcache.release.$device_model
+        "$dir/reimagine" kernelcachb $saved_path/Kernelcache $(img3_decrypt_args kernelcachb $iv $key)
     fi
     if [[ ! -s $saved_path/LLB ]]; then
         log "LLB"
         iv=$(echo $device_fw_key_base | $jq -j '.keys[] | select(.image == "LLB") | .iv')
         key=$(echo $device_fw_key_base | $jq -j '.keys[] | select(.image == "LLB") | .key')
         file_extract_from_archive "$ipsw_base_path.ipsw" $all_flash/LLB.${device_model}ap.RELEASE.img3
-        "$dir/xpwntool" LLB.${device_model}ap.RELEASE.img3 llb.dec -iv $iv -k $key
+        "$dir/reimagine" LLB.${device_model}ap.RELEASE.img3 llb.dec $(img3_decrypt_args LLB.${device_model}ap.RELEASE.img3 $iv $key) -r
         $bspatch llb.dec $saved_path/LLB $bpatch/LLB.${device_model}ap.RELEASE.patch
     fi
     if [[ ! -s $saved_path/RootFS.dmg ]]; then
@@ -200,9 +195,13 @@ device_fourthree_step3() {
     local dmp="private/var/root/Library/Lockdown"
     $ssh -p $ssh_port root@127.0.0.1 "mkdir -p /mnt1/$dmp; cp -Rv /$dmp/* /mnt1/$dmp"
     log "Installing jailbreak"
-    cp $jelbrek/freeze.tar.gz .
-    gzip -d freeze.tar.gz
-    cat freeze.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"
+    cp $jelbrek/bootstrap.tar.gz .
+    gzip -d bootstrap.tar.gz
+    cat bootstrap.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"
+    cat $jelbrek/cydia.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"
+    cat $jelbrek/melder.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"
+    status_prepare "$jelbrek/bootstrap.tar.gz" status.tar 0 "$ipsw_install_cydia" "$ipsw_install_melder"
+    cat status.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"
     if [[ $ipsw_openssh == 1 ]]; then
         log "Installing OpenSSH"
         cat $jelbrek/sshdeb.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"

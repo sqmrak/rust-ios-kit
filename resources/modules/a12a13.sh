@@ -44,6 +44,44 @@ a12a13_values_init() {
             esac
         ;;
 
+        iPad11,[67] )
+            REFER="ipad11b"
+            REFER2="ipad11b"
+            AOP14="aopfw-ipad11baop.im4p"
+            AOP="aopfw-ipad11baop.RELEASE.im4p"
+            IOFW="SmartIOFirmware_ASCv2.im4p"
+            GFX="armfw_g11p.im4p"
+            ISP="adc-petra-j17x.im4p"
+            ANE="h11_ane_fw_quin.im4p"
+            AVE="AppleAVE2FW_H11.im4p"
+            KERNEL2="kernelcache.release.ipad11x"
+
+            if [[ $device_type == iPad11,6 ]]; then
+                MTFW="J171a_Multitouch.im4p"
+            else # iPad11,7
+                MTFW="J172a_Multitouch.im4p"
+            fi
+        ;;
+
+        iPad12,[12] )
+            REFER="ipad12p"
+            REFER2="ipad12p"
+            AOP14="aopfw-ipad12paop.im4p"
+            AOP="aopfw-ipad12paop.RELEASE.im4p"
+            IOFW="SmartIOFirmware_ASCv2.im4p"
+            GFX="armfw_g12p.im4p"
+            ISP="adc-zelus-j18x.im4p"
+            ANE="h12_ane_fw_metis.im4p"
+            AVE="AppleAVE2FW_H12.im4p"
+            KERNEL2="kernelcache.release.ipad12x"
+
+            if [[ $device_type == iPad12,1 ]]; then
+                MTFW="J181_Multitouch.im4p"
+            else # iPad12,2
+                MTFW="J182_Multitouch.im4p"
+            fi
+        ;;
+
         iPhone11,[246] )
             REFER="iphone11"
             AOP14="aopfw-iphone11aop.im4p"
@@ -152,7 +190,7 @@ a12a13_values_init() {
 }
 
 device_a12a13_ipsw_tethered() {
-    ipsw_custom="../${ipsw_prefix}_${device_target_vers}_${device_target_build}_CustomT"
+    ipsw_custom="../${device_type}_${device_target_vers}_${device_target_build}_CustomT"
     boot_folder="../saved/${device_type}/boot_${device_target_vers}_${device_target_build}"
 
     if [[ -s "$ipsw_custom.ipsw" ]]; then
@@ -178,15 +216,10 @@ device_a12a13_ipsw_tethered() {
     local key=$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "iBSS") | .key')
     log "Got iBSS ivkey: ${iv}${key}"
     "$dir/img4" -i tmp1/Firmware/dfu/$IBSS -o iBSS.raw -k ${iv}${key}
-    if (( target_vers_maj >= 15 )) || [[ $device_proc == 13 && $target_vers_maj == 14 ]]; then
-        log "iBootPatch patches"
-        "$dir/iBootPatch" iBSS.raw $boot_folder/iBSS.patch
-        "$dir/iBootPatch" -v -b "-v" iBSS.raw iBSS.patchboot
-    else
-        log "iBoot64Patcher patches"
-        "$dir/iBoot64Patcher" iBSS.raw $boot_folder/iBSS.patch
-        "$dir/iBoot64Patcher" iBSS.raw iBSS.patchboot -b "-v"
-    fi
+    log "iBootPatch patches"
+    "$dir/iBootPatch" iBSS.raw $boot_folder/iBSS.patch
+    "$dir/iBootPatch" -v -b "-v" iBSS.raw iBSS.patchboot
+    log "iBootpatch2"
     "$dir/iBootpatch2" iBSS.patchboot $boot_folder/iBSS.boot
     "$dir/img4" -i $boot_folder/iBSS.patch -o tmp2/Firmware/dfu/$IBEC -A -T ibec
 
@@ -223,7 +256,11 @@ device_a12a13_ipsw_tethered() {
     fi
 
     log "Transferring stuff over from target to base"
-    mv -v tmp1/Firmware/AOP/$AOP14 tmp2/Firmware/AOP/$AOP
+    if (( target_vers_maj > 17 )) || (( target_vers_maj == 17 && target_vers_min >= 5 )); then
+        mv -v tmp1/Firmware/AOP/$AOP tmp2/Firmware/AOP/$AOP
+    else
+        mv -v tmp1/Firmware/AOP/$AOP14 tmp2/Firmware/AOP/$AOP
+    fi
     mv -v tmp1/Firmware/agx/$GFX tmp2/Firmware/agx/$GFX
     mv -v tmp1/Firmware/ane/$ANE tmp2/Firmware/ane/$ANE
     mv -v tmp1/Firmware/isp_bni/$ISP tmp2/Firmware/isp_bni/$ISP
@@ -235,7 +272,7 @@ device_a12a13_ipsw_tethered() {
         iPhone12,8 ) :;;
         iPhone1[12],* ) mv -v tmp1/Firmware/$HAPTICASSET tmp2/Firmware/$HAPTICASSET;;
     esac
-    mv -v tmp1/Firmware/all_flash/$DEVICETREE tmp2/Firmware/all_flash/$DEVICETREE
+    cp -v tmp1/Firmware/all_flash/$DEVICETREE tmp2/Firmware/all_flash/$DEVICETREE
     if [[ $target_vers_maj == 13 ]]; then
         mv -v tmp1/Firmware/$IOFW13 tmp2/Firmware/$IOFW
         mv -v tmp1/Firmware/ave/$AVE13 tmp2/Firmware/ave/$AVE
@@ -277,10 +314,10 @@ device_a12a13_ipsw_tethered() {
     log "Starting kernel patch"
     "$dir/img4" -i tmp1/$KERNEL -o kernel.raw
     case $target_vers_maj in
-        13 ) "$dir/Kernel64Patcher" kernel.raw kernelboot.patch -b13 -n;;
-        14 ) "$dir/Kernel64Patcher" kernel.raw kernelboot.patch -b;;
-        15 ) "$dir/Kernel64Patcher" kernel.raw kernelboot.patch -we;;
-        16 ) "$dir/Kernel64Patcher" kernel.raw kernelboot.patch -we -d;;
+        13 ) "$dir/Kernel64Patcher2" kernel.raw kernelboot.patch -b13 -n;;
+        14 ) "$dir/Kernel64Patcher2" kernel.raw kernelboot.patch -b;;
+        15 ) "$dir/Kernel64Patcher2" kernel.raw kernelboot.patch -we;;
+        *  ) "$dir/Kernel64Patcher2" kernel.raw kernelboot.patch -we -d;; # iOS 16+
     esac
     case $target_vers_maj in
         1[45] )
@@ -294,6 +331,13 @@ device_a12a13_ipsw_tethered() {
         mv -v tmp1/$KERNEL tmp2/$KERNEL
     else
         "$dir/img4" -i tmp1/$KERNEL -o tmp2/$KERNEL -T krnl -J -P kernelboot.diff
+    fi
+
+    if (( target_vers_maj >= 17 )); then
+        log "Starting devicetree patch (iOS 17+)"
+        "$dir/img4" -i tmp1/Firmware/all_flash/$DEVICETREE -o DeviceTree.raw
+        "$dir/dtpatcher" DeviceTree.raw DeviceTree.patch
+        "$dir/img4" -i DeviceTree.patch -o tmp2/Firmware/all_flash/$DEVICETREE -A -T dtre
     fi
 
     log "Starting ramdisk stuff"
@@ -314,17 +358,32 @@ device_a12a13_ipsw_tethered() {
     $tool ramdisk.raw chmod 755 usr/sbin/asr
 
     if (( target_vers_maj >= 14 )); then
+        local libimg4="libimg4"
         log "libimg4 patch"
         $tool ramdisk.raw extract usr/lib/libimg4.dylib libimg4.dylib
-        "$dir/libimg4_patcher" libimg4.dylib libimg4.patch
+        if (( target_vers_maj > 17 )) || (( target_vers_maj == 17 && target_vers_min >= 4 )); then
+            "$dir/Kernel64Patcher2" libimg4.dylib libimg4.patch -li
+            libimg4="libimage4"
+        else
+            "$dir/libimg4_patcher" libimg4.dylib libimg4.patch
+        fi
         "$dir/ldid" -Sents.plist libimg4.patch
-        $tool ramdisk.raw rm usr/lib/libimg4.dylib
-        $tool ramdisk.raw add libimg4.patch usr/lib/libimg4.dylib
-        $tool ramdisk.raw chmod 755 usr/lib/libimg4.dylib
+        $tool ramdisk.raw rm usr/lib/$libimg4.dylib
+        $tool ramdisk.raw add libimg4.patch usr/lib/$libimg4.dylib
+        $tool ramdisk.raw chmod 755 usr/lib/$libimg4.dylib
     fi
 
     local ramdisk_download_name ramdisk_url
-    if [[ $target_vers_maj == 16 ]]; then
+    if (( target_vers_maj == 17 && target_vers_min >= 4 )); then # iOS 17.4-17.7
+        ramdisk_download_name="096-18092-354.dmg"
+        ramdisk_url="https://updates.cdn-apple.com/2024WinterFCS/fullrestores/052-61449/211A56A4-2B9B-4054-A190-73227405F1C7/iPad_64bit_TouchID_ASTC_17.4_21E219_Restore.ipsw"
+    elif (( target_vers_maj == 17 && target_vers_min >= 1 )); then # iOS 17.1-17.3.x
+        ramdisk_download_name="097-22998-092.dmg"
+        ramdisk_url="https://updates.cdn-apple.com/2023FallFCS/fullrestores/042-07636/DBDB5860-91CF-4757-B7BD-6402D4445AF2/iPad_64bit_TouchID_ASTC_17.1_21B74_Restore.ipsw"
+    elif [[ $target_vers_maj == 17 ]]; then # iOS 17.0.x
+        ramdisk_download_name="097-83622-002.dmg"
+        ramdisk_url="https://updates.cdn-apple.com/2023FallFCS/fullrestores/042-49474/5DF24914-F32D-4940-830F-3D8C8860A75B/iPad_64bit_TouchID_ASTC_17.0_21A329_Restore.ipsw"
+    elif [[ $target_vers_maj == 16 ]]; then
         ramdisk_download_name="098-08863-001.dmg"
         ramdisk_url="https://updates.cdn-apple.com/2022FallFCS/fullrestores/012-65861/0A0400A0-2174-4D49-91B7-43FC9DE24272/iPhone10,3,iPhone10,6_16.0_20A362_Restore.ipsw"
     elif [[ $target_vers_maj == 15 ]]; then
@@ -350,8 +409,13 @@ device_a12a13_ipsw_tethered() {
             error "Failed to download ramdisk for restored patch. Please run the script again"
         fi
 
+        local tool2="$dir/hfsplus"
+        if (( target_vers_maj >= 17 )); then
+            tool2="$dir/apfs-tool"
+        fi
+
         "$dir/img4" -i "$ramdisk_download_name" -o ramdisk2.raw
-        "$dir/hfsplus" ramdisk2.raw extract "usr/local/bin/$restored" restored_external
+        $tool2 ramdisk2.raw extract "usr/local/bin/$restored" restored_external
 
         if (( target_vers_maj >= 16 )); then
             "$dir/restoredpatcher" restored_external restored_patch -c # patch cryptex1 install validation
@@ -405,7 +469,7 @@ device_a12a13_restore_tethered() {
         if [[ $platform_cpu == "AMD"* ]]; then
             print "* This may take a little longer on AMD desktop systems."
         fi
-        $primepwn $boot_folder/iBSS.patch
+        $pwnagetool $(device_ecid_eq_arg) -l $boot_folder/iBSS.patch
     fi
     device_find_mode Recovery
 
@@ -434,7 +498,7 @@ device_justboot_a12a13() {
     if [[ $platform_cpu == "AMD"* ]]; then
         print "* This may take a little longer on AMD desktop systems."
     fi
-    $primepwn ../saved/$device_type/$device_selectedboot/iBSS.boot
+    $pwnagetool $(device_ecid_eq_arg) -l ../saved/$device_type/$device_selectedboot/iBSS.boot
 }
 
 menu_justboot_a12a13() {
@@ -516,8 +580,8 @@ menu_ipsw_a12a13_tethered() {
         echo
 
         local lo="14.0 beta 4"
-        local hi="16.6.1"
-        [[ $device_proc == 13 ]] && lo="13.4"
+        local hi="17.7"
+        [[ $device_proc == 13 ]] && lo="16.0" # "13.4"
 
         if [[ -n $ipsw_path ]]; then
             print "* Selected Target IPSW: $ipsw_path.ipsw"
@@ -527,8 +591,11 @@ menu_ipsw_a12a13_tethered() {
             else
                 warn "Selected Target IPSW failed validation, proceed with caution"
             fi
-            if (( target_vers_maj > 16 || target_vers_maj < 13 )) ||    # iOS 12 and 17+
-               (( target_vers_maj == 13 && target_vers_min < 4 )); then # iOS 13.3.1-
+            # if (( target_vers_maj > 17 || target_vers_maj < 13 )) ||    # iOS 12 and 18+
+            #    (( target_vers_maj == 13 && target_vers_min < 4 )) ||    # iOS 13.3.1-
+            #    (( device_proc == 12 && target_vers_maj < 14 )); then
+            if (( target_vers_maj > 17 || target_vers_maj < 14 )) ||
+               (( device_proc == 13 && target_vers_maj < 16 )); then
                 warn "The selected IPSW version is not supported. Select a supported IPSW to continue."
                 print "* Supported iOS versions: $lo to $hi"
             fi
@@ -562,11 +629,12 @@ menu_ipsw_a12a13_tethered() {
         if [[ -n $ipsw_path && -n $ipsw_base_path ]]; then
             if [[ $device_proc == 13 ]]; then
                 case $device_target_vers in
-                    13.[4567]* | 1[456].* ) menu_items+=("$start");;
+                    # 13.[4567]* | 1[4567].* ) menu_items+=("$start");;
+                    1[67].* ) menu_items+=("$start");;
                 esac
             else
                 case $device_target_vers in
-                    1[456].* ) menu_items+=("$start");;
+                    1[4567].* ) menu_items+=("$start");;
                 esac
             fi
         fi
