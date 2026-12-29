@@ -4,8 +4,36 @@ use crate::platform::{Host, Platform};
 use crate::shell::{self, CommandSpec};
 use std::path::PathBuf;
 
+// which device the helpers talk to when more than one is connected
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pin {
+    pub ecid: Option<u64>,
+    pub udid: Option<String>,
+}
+
+impl Pin {
+    fn args(&self, tool: &str) -> Vec<String> {
+        let ecid = self.ecid.map(|ecid| ecid.to_string());
+        let pair = |flag: &str, value: &Option<String>| match value {
+            Some(value) => vec![flag.to_string(), value.clone()],
+            None => Vec::new(),
+        };
+        match tool {
+            "irecovery" => pair("-i", &ecid),
+            "pwnagetool" => pair("--ecid", &ecid),
+            // every restore starts from recovery or dfu, where only the ecid is visible
+            "idevicerestore" if ecid.is_some() => pair("--ecid", &ecid),
+            "idevicerestore" => pair("--udid", &self.udid),
+            "ideviceinfo" | "iproxy" | "idevicebackup2" | "idevicediagnostics" | "idevicepair"
+            | "ideviceinstaller" | "idevicesyslog" => pair("-u", &self.udid),
+            _ => Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Toolbox {
+    pin: std::sync::OnceLock<Pin>,
     pub dir: PathBuf,
     pub ssh_config: PathBuf,
     host: Host,
@@ -29,7 +57,7 @@ impl Toolbox {
         } else {
             None
         };
-        Ok(Self { dir, ssh_config, host: platform.host, usbmuxd_port: None, lib_path })
+        Ok(Self { pin: Default::default(), dir, ssh_config, host: platform.host, usbmuxd_port: None, lib_path })
     }
 
     pub fn path(&self, name: &str) -> Result<PathBuf> {
@@ -48,8 +76,16 @@ impl Toolbox {
         }
     }
 
+    // the first choice stays for the whole run
+    pub fn pin(&self, pin: Pin) {
+        let _ = self.pin.set(pin);
+    }
+
     pub fn command(&self, name: &str) -> Result<CommandSpec> {
         let mut cmd = self.wrap(CommandSpec::new(self.path(name)?));
+        if let Some(pin) = self.pin.get() {
+            cmd = cmd.args(pin.args(name));
+        }
         if let Some(port) = self.usbmuxd_port {
             if name == "iproxy" || (name.starts_with("idevice") && name != "idevicerestore") {
                 cmd = cmd.env("USBMUXD_SOCKET_ADDRESS", format!("127.0.0.1:{}", port));
@@ -109,5 +145,23 @@ impl Toolbox {
             .arg(&self.ssh_config)
             .args(["-P", &port.to_string()])
             .arg(format!("{}@{}", user, host))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn helpers_follow_the_chosen_device() {
+        let pin = Pin { ecid: Some(42), udid: Some("abc".into()) };
+        assert_eq!(pin.args("irecovery"), ["-i", "42"]);
+        assert_eq!(pin.args("pwnagetool"), ["--ecid", "42"]);
+        assert_eq!(pin.args("idevicerestore"), ["--ecid", "42"]);
+        assert_eq!(pin.args("iproxy"), ["-u", "abc"]);
+        assert!(pin.args("idevice_id").is_empty() && pin.args("gaster").is_empty());
+        let normal = Pin { udid: Some("abc".into()), ..Pin::default() };
+        assert_eq!(normal.args("idevicerestore"), ["--udid", "abc"]);
+        assert!(normal.args("irecovery").is_empty());
     }
 }
