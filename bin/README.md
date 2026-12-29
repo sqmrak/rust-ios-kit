@@ -15,15 +15,16 @@ These binaries use the same source on Linux and macOS.
 | asr64_patcher       | https://github.com/LukeZGD/asr64_patcher |
 | darkhttpd            | https://github.com/LukeZGD/darkhttpd |
 | dmg                  | https://github.com/LukeZGD/daibutsuCFW |
+| dtpatcher | https://gist.github.com/pwnerblu/a2018a502c5cc3ada96f58122ef8aae4/ |
 | futurerestore        | https://github.com/LukeZGD/futurerestore (main) |
 | gaster               | https://github.com/LukeZGD/gaster |
-| gilbertjb            | https://github.com/g1lbertJB/g1lbertJB |
+| hacktivated          | https://github.com/justtestingafewthings/hacktivated |
 | hfsplus              | https://github.com/LukeZGD/daibutsuCFW |
-| iBoot32Patcher       | https://github.com/LukeZGD/iBoot32Patcher |
 | iBoot64Patcher      | https://github.com/LukeZGD/iBoot64Patcher |
 | ibootim              | https://github.com/LukeZGD/ibootim |
 | ibootpatch2         | https://github.com/LukeZGD/ibootpatch2 |
 | iBootPatch        | https://gist.github.com/pwnerblu/c759c0060b5167a411b3b3adfcd07572 |
+| idevice_id          | https://github.com/LukeZGD/idevicerestore |
 | ideviceactivation    | https://github.com/LukeZGD/idevicerestore |
 | idevicebackup2       | https://github.com/LukeZGD/idevicerestore |
 | idevicediagnostics   | https://github.com/LukeZGD/idevicerestore |
@@ -37,13 +38,15 @@ These binaries use the same source on Linux and macOS.
 | img4                 | https://github.com/LukeZGD/img4lib |
 | img4tool             | https://github.com/LukeZGD/img4tool |
 | inetcat              | https://github.com/LukeZGD/idevicerestore |
-| ios5nandpatcher      | https://github.com/evi0s/ios5nandpatcher |
 | iproxy               | https://github.com/LukeZGD/idevicerestore |
 | ipsw                 | https://github.com/LukeZGD/daibutsuCFW |
 | ipx_restored_patcher | https://gist.github.com/LukeZGD/244d7dc3f07ec98a4505e4084c5dbf6b |
 | irecovery            | https://github.com/LukeZGD/idevicerestore |
+| irecoverycheck          | https://github.com/LukeZGD/primepwn/tree/irecoverycheck |
 | jq                   | https://jqlang.org |
-| Kernel64Patcher     | https://github.com/LukeZGD/Kernel64Patcher |
+| kairos               | https://github.com/justtestingafewthings/kairos |
+| Kernel64Patcher     | https://github.com/justtestingafewthings/Kernel64Patcher |
+| Kernel64Patcher2     | https://github.com/LukeZGD/Kernel64Patcher |
 | kerneldiff           | https://gist.github.com/LukeZGD/8c719b613ca28d6883552437bdd500de |
 | KPlooshFinder        | https://github.com/LukeZGD/KPlooshFinder |
 | ldid                | https://github.com/ProcursusTeam/ldid/releases/tag/v2.1.5-procursus7 |
@@ -51,8 +54,9 @@ These binaries use the same source on Linux and macOS.
 | plistutil            | https://github.com/LukeZGD/idevicerestore |
 | powdersn0w           | https://github.com/LukeZGD/powdersn0w_pub |
 | primepwn             | https://github.com/LukeZGD/primepwn |
-| pwnedDFU               | https://github.com/LukeZGD/iPwnder32 |
+| pwnagetool             | https://github.com/justtestingafewthings/pwnagetool |
 | pzb                  | https://github.com/LukeZGD/partialzipbrowser |
+| reimagine            | https://github.com/justtestingafewthings/reimagine |
 | restoredpatcher     | https://gist.github.com/LukeZGD/d7c529aa5ef6e665cfbba5053ea7dc5b |
 | sepfix | https://github.com/pwnerblu/surrealra1n/blob/development/sep-bridge/ascm-bridge-a12-a13.c |
 | sshpass              | https://github.com/LukeZGD/sshpass |
@@ -60,13 +64,6 @@ These binaries use the same source on Linux and macOS.
 | trustcache          | https://github.com/LukeZGD/trustcache |
 | tsschecker           | https://github.com/1Conan/tsschecker/releases/tag/440 |
 | validate             | https://github.com/LukeZGD/powdersn0w_pub |
-| xpwntool             | https://github.com/LukeZGD/daibutsuCFW |
-
-### Downloaded at run time
-
-| Binary    | Source |
-| --------- | ------ |
-| plumesign | https://github.com/claration/impactor/releases/tag/v2.7.3 |
 
 ### Windows
 
@@ -76,7 +73,6 @@ the sources are listed in [Windows helpers](windows/README.md).
 
 | Binary            | Source |
 | ----------------- | ------- |
-| a6meowing         | https://github.com/LukeZGD/a6meowing |
 | bspatch           | https://github.com/LukeZGD/bsdiff |
 | PlistBuddy           | https://github.com/LukeZGD/xcbuild |
 | PlistSet           | https://github.com/LukeZGD/PlistSet |
@@ -89,6 +85,5 @@ the sources are listed in [Windows helpers](windows/README.md).
 | Binary            | Source | Notes |
 | ----------------- | ------- | ----- |
 | ipwnder           | https://github.com/LukeZGD/ipwnder_lite/tree/macos | macOS branch |
-| ipwnder32         | https://github.com/dora2ios/iPwnder32 | x86_64 only |
 | usbmuxd           | https://gist.github.com/LukeZGD/04af2e7b44152ef62054a62e1121e1b9 |
 | zenity            | https://github.com/ncruces/zenity | x86_64: v0.4.1 for El Capitan; other binary is universal |

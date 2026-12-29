@@ -15,7 +15,9 @@ later boots. keep the files needed for **Just Boot**.
 
 - powdersn0w with a base IPSW covers DRA v6. restores with saved base
   blobs, multipart restores, FourThree and DRA v6 to iOS 4.1 or 4.2 on the
-  iPod touch 4 are absent. `--skip-first` is parsed but has no effect.
+  iPod touch 4 are absent.
+- **Restore Custom IPSW** is absent. **Select Local IPSW** treats an archive
+  as a stock one.
 - some early 32-bit boards have no custom image builder here.
 
 ## Windows
@@ -25,8 +27,9 @@ the zip contains the helpers collected by
 Apple Mobile Device Support. the kit checks `bin/windows/<arch>/` first,
 then `PATH`.
 
-the archive lacks primepwn and the A12 and A13 patchers, so their
-restore and **Just Boot** cannot run on Windows. futurerestore is release
+the archive lacks the A12 and A13 patchers, so their restore cannot
+run on Windows. idevicerestore comes from msys2 and has no `--nor-image`,
+which DRA v6 to iOS 4 needs. futurerestore is release
 194, which has no switches for pwned DFU restores or for skipping blob
 checks. the kit stops when a restore needs one of them.
 see [Windows helpers](../bin/windows/README.md) for the list.

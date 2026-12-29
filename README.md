@@ -76,6 +76,8 @@ thanks to [LukeZGD](https://github.com/LukeZGD), the author of
 tables, firmware bundles, patches and tool layout in this port come from
 his work. the firmware keys come from
 [Legacy iOS Kit Keys](https://github.com/LukeZGD/Legacy-iOS-Kit-Keys).
+pwnagetool, reimagine, kairos, hacktivated and the newer Kernel64Patcher are by
+[justtestingafewthings](https://github.com/justtestingafewthings).
 
 the [binary sources](bin/README.md) list the projects behind the bundled tools.
 
