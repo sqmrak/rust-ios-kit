@@ -11,11 +11,10 @@ pub struct Step {
     pub seconds: u32,
     // seconds left when irecovery reboots a device out of recovery, the buttons must already be down
     pub reboot_at: Option<u32>,
-    pub watch: bool,
 }
 
-const fn step(text: &'static str, seconds: u32, watch: bool) -> Step {
-    Step { text, seconds, reboot_at: None, watch }
+const fn step(text: &'static str, seconds: u32) -> Step {
+    Step { text, seconds, reboot_at: None }
 }
 
 fn generation(product: &str) -> Option<(&str, u32)> {
@@ -36,8 +35,8 @@ pub fn uses_volume_keys(product: &str) -> bool {
 pub fn plan(product: &str, mode: Mode) -> Vec<Step> {
     if product.starts_with("iPhone1,") || product == "iPod1,1" {
         return vec![
-            step("Hold TOP and HOME buttons.", 10, true),
-            step("Release TOP button and keep holding HOME button.", 15, true),
+            step("Hold TOP and HOME buttons.", 10),
+            step("Release TOP button and keep holding HOME button.", 15),
         ];
     }
     if uses_volume_keys(product) {
@@ -49,14 +48,14 @@ pub fn plan(product: &str, mode: Mode) -> Vec<Step> {
             "Release SIDE button and keep holding VOL DOWN button."
         };
         if mode == Mode::Recovery {
-            return vec![Step { text: hold_both, seconds: 4, reboot_at: Some(2), watch: false }, step(release, 8, true)];
+            return vec![Step { text: hold_both, seconds: 4, reboot_at: Some(2) }, step(release, 8)];
         }
         return vec![
-            step("Press the VOL UP button now.", 1, false),
-            step("Press the VOL DOWN button now.", 1, false),
-            step(if ipad { "Press and hold the TOP button." } else { "Press and hold the SIDE button." }, 11, true),
-            step(hold_both, 5, true),
-            step(release, 8, true),
+            step("Press the VOL UP button now.", 1),
+            step("Press the VOL DOWN button now.", 1),
+            step(if ipad { "Press and hold the TOP button." } else { "Press and hold the SIDE button." }, 11),
+            step(hold_both, 5),
+            step(release, 8),
         ];
     }
     let side = product.starts_with("iPhone7,")
@@ -69,7 +68,7 @@ pub fn plan(product: &str, mode: Mode) -> Vec<Step> {
         (false, true) => ("Hold TOP and VOL DOWN buttons.", "Release TOP button and keep holding VOL DOWN button."),
         (false, false) => ("Hold TOP and HOME buttons.", "Release TOP button and keep holding HOME button."),
     };
-    vec![step(hold, if mode == Mode::Recovery { 8 } else { 10 }, true), step(release, 8, true)]
+    vec![step(hold, if mode == Mode::Recovery { 8 } else { 10 }), step(release, 8)]
 }
 
 pub fn apple_tv_steps(product: &str) -> Option<&'static [&'static str]> {
@@ -106,12 +105,13 @@ fn run_step(tools: &Toolbox, step: &Step, mode: Mode) -> Result<bool> {
             tools.run("irecovery", &["-n"])?;
         }
         ui::countdown(step.text, left, step.seconds);
-        if step.watch && found(tools, mode) {
+        if found(tools, mode) {
             return Ok(true);
         }
         std::thread::sleep(Duration::from_secs(1));
     }
-    Ok(false)
+    // the device can show up during the last second
+    Ok(found(tools, mode))
 }
 
 // guides the user until the device is in DFU (WTF on the first generation)
@@ -133,6 +133,11 @@ pub fn enter(tools: &Toolbox, device: &Device) -> Result<()> {
         let details: Vec<String> = plan(&device.product, mode).iter().map(|step| ui::tr(step.text).into_owned()).collect();
         if !ui::confirm_with_details("Get ready to enter DFU mode. Start the countdown?", &details, true)? {
             return Err(Error::new("DFU mode was not entered"));
+        }
+        // the buttons may have been used while the question was open
+        if found(tools, wanted) {
+            ui::log(&format!("Device is already in {} mode", wanted.as_str()));
+            return Ok(());
         }
         for step in plan(&device.product, mode) {
             if run_step(tools, &step, wanted)? {
