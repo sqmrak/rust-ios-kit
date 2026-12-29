@@ -128,7 +128,7 @@ fn the_config_matches() {
         ("old", Role::Old, "4.1", true),
     ] {
         let expected = plist::parse(&fixture(&format!("{name}.config.plist"))).unwrap();
-        let built = bundle::config(role, version, jailbreak, false, None).unwrap();
+        let built = bundle::config(role, version, jailbreak, false, None, false).unwrap();
         assert_eq!(sorted(&built), sorted(&expected), "{name}");
     }
 }

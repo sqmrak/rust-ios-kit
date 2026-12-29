@@ -73,6 +73,19 @@ fn dict(entries: Vec<(&str, Value)>) -> Value {
     Value::Dict(entries.into_iter().map(|(key, value)| (key.to_string(), value)).collect())
 }
 
+const COMMCENTER: &str = "System/Library/Frameworks/CoreTelephony.framework/Support/CommCenter";
+
+// the cdma iphone 4 keeps the ios 7 baseband, without the patch ios 4.2 cannot activate
+pub fn commcenter_patch(product: &str, version: &str, build: &str, other: bool) -> Option<&'static str> {
+    let needed = product == "iPhone3,3" && version.starts_with("4.2") && !other;
+    let patch = if matches!(build, "8E200" | "8E303") {
+        "CommCenter.n92.8E200.patch"
+    } else {
+        "CommCenter.n92.8E401.patch"
+    };
+    needed.then_some(patch)
+}
+
 pub fn root_size_of_old_systems(product: &str, proc: u8) -> u32 {
     if product == "iPod2,1" {
         450
@@ -206,7 +219,7 @@ fn key_entry(input: &Input, component: &str) -> (String, Value) {
 fn path_entry(input: &Input, component: &str, lines: &mut Vec<String>) -> Result<(String, Value)> {
     let image = match component {
         "BatteryPlugin" => "GlyphPlugin",
-        "NewAppleLogo" | "APTicket" => "AppleLogo",
+        "NewAppleLogo" => "AppleLogo",
         "NewRecoveryMode" => "RecoveryMode",
         "NewiBoot" => "iBoot",
         other => other,
@@ -220,18 +233,10 @@ fn path_entry(input: &Input, component: &str, lines: &mut Vec<String>) -> Result
 
     let mut file = format!("{}/", all_flash(input.model));
     if input.role == Role::Target {
-        let logo_is_listed = major(input.latest_version) == 5 || matches!(major(input.target_version), 7..=9);
         match component {
-            "AppleLogo" => {
-                let renamed = name.replacen("applelogo", "applelogo7", 1);
-                file.push_str(&renamed);
-                if logo_is_listed {
-                    lines.push(renamed);
-                }
-            }
-            "APTicket" | "RecoveryMode" => {
-                let renamed = if component == "APTicket" {
-                    name.replacen("applelogo", "applelogoT", 1)
+            "AppleLogo" | "RecoveryMode" => {
+                let renamed = if component == "AppleLogo" {
+                    name.replacen("applelogo", "applelogo7", 1)
                 } else {
                     name.replacen("recoverymode", "recoverymode7", 1)
                 };
@@ -289,7 +294,14 @@ pub fn powder_exploit(product: &str, model: &str, base_build: &str, drav6: bool)
 }
 
 // FirmwareBundles/config.plist, none for the roles that reuse an existing one
-pub fn config(role: Role, version: &str, jailbreak: bool, verbose: bool, extra_args: Option<&str>) -> Option<Value> {
+pub fn config(
+    role: Role,
+    version: &str,
+    jailbreak: bool,
+    verbose: bool,
+    extra_args: Option<&str>,
+    powdersn0w: bool,
+) -> Option<Value> {
     let (filesystem, preferences) = match role {
         Role::Base => return None,
         Role::Target => (jailbreak && matches!(major(version), 6 | 8 | 9), true),
@@ -308,7 +320,8 @@ pub fn config(role: Role, version: &str, jailbreak: bool, verbose: bool, extra_a
             "iBootPatches",
             dict(vec![
                 ("debugEnabled", Value::Bool(false)),
-                ("bootArgsInjection", Value::Bool(verbose || extra.is_some())),
+                // powdersn0w images take them from the patched iboot unless the file system is patched
+                ("bootArgsInjection", Value::Bool((verbose || extra.is_some()) && (!powdersn0w || filesystem))),
                 ("bootArgsString", text(bootargs)),
             ]),
         ),
@@ -390,17 +403,18 @@ pub fn generate(input: &Input) -> Result<Bundle> {
         _ => {}
     }
 
+    let patch = |file: &str, patch: &str| {
+        Value::Array(vec![dict(vec![("Action", text("Patch")), ("File", text(file)), ("Patch", text(patch))])])
+    };
+    let mut filesystem = Vec::new();
     if input.hacktivate && !input.hacktivate_data {
-        let patch = dict(vec![
-            ("Action", text("Patch")),
-            ("File", text("usr/libexec/lockdownd")),
-            ("Patch", text("lockdownd.patch")),
-        ]);
-        info.push(("FilesystemPatches", dict(vec![("Hacktivation", Value::Array(vec![patch]))])));
-    } else {
-        // ipsw crashes when the key is missing
-        info.push(("FilesystemPatches", dict(vec![])));
+        filesystem.push(("Hacktivation", patch("usr/libexec/lockdownd", "lockdownd.patch")));
     }
+    if commcenter_patch(input.product, input.version, input.build, input.other).is_some() {
+        filesystem.push(("CommCenter", patch(COMMCENTER, "CommCenter.patch")));
+    }
+    // ipsw crashes when the key is missing
+    info.push(("FilesystemPatches", dict(filesystem)));
 
     let entries = |components: &[&str]| {
         Value::Dict(components.iter().map(|component| key_entry(input, component)).collect())
@@ -463,7 +477,7 @@ pub fn generate(input: &Input) -> Result<Bundle> {
             "BatteryPlugin", "RecoveryMode", "LLB", "iBoot",
         ],
         Role::Target => &[
-            "APTicket", "AppleLogo", "NewAppleLogo", "BatteryCharging0", "BatteryCharging1", "BatteryFull",
+            "AppleLogo", "NewAppleLogo", "BatteryCharging0", "BatteryCharging1", "BatteryFull",
             "BatteryLow0", "BatteryLow1", "BatteryPlugin", "RecoveryMode", "NewRecoveryMode", "LLB", "iBoot",
             "NewiBoot", "manifest",
         ],
@@ -472,10 +486,6 @@ pub fn generate(input: &Input) -> Result<Bundle> {
     if !replaced.is_empty() {
         let mut out = Vec::new();
         for component in replaced {
-            // only ios 4 boots through an apticket image
-            if *component == "APTicket" && major(version) != 4 {
-                continue;
-            }
             out.push(path_entry(input, component, &mut lines)?);
         }
         let key = if role == Role::Base { "FirmwarePath" } else { "FirmwareReplace" };

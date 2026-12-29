@@ -2,6 +2,7 @@ use crate::config::Paths;
 use crate::device::{self, Device, Mode};
 use crate::error::{Error, Result};
 use crate::fs;
+use crate::img3::{self, Unpack};
 use crate::ipsw;
 use crate::platform::Platform;
 use crate::shell::CommandSpec;
@@ -120,7 +121,7 @@ pub fn restore_latest(
     } else {
         find_ipsw(paths, device).ok_or_else(|| Error::new("no IPSW was found").hint("* Download or select an IPSW first"))?
     };
-    restore_ipsw(paths, platform, tools, device, &ipsw, custom, update)
+    restore_ipsw(paths, platform, tools, device, &ipsw, custom, update, None)
 }
 
 // idevicerestore takes the ticket of an unsigned version from shsh/ in its cache folder
@@ -151,9 +152,17 @@ pub fn restore_target(
         (target.ipsw.as_ref().ok_or_else(|| Error::new("no target IPSW was selected"))?, false)
     };
     place_ticket(paths, device, target)?;
-    restore_ipsw(paths, platform, tools, device, ipsw, custom, false)
+    // powdersn0w images of ios 4 need the ticket of the base written to nor
+    let nor_image = if custom && target.drav6 && target.major() == 4 {
+        let blob = target.shsh.as_ref().ok_or_else(|| Error::new("select the SHSH blob of the base version first"))?;
+        Some(apticket_image(paths, tools, device, blob)?)
+    } else {
+        None
+    };
+    restore_ipsw(paths, platform, tools, device, ipsw, custom, false, nor_image.as_deref())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn restore_ipsw(
     paths: &Paths,
     platform: &Platform,
@@ -162,15 +171,19 @@ fn restore_ipsw(
     ipsw: &Path,
     custom: bool,
     update: bool,
+    nor_image: Option<&Path>,
 ) -> Result<()> {
     check_ipsw_file(ipsw)?;
     let ipsw = std::path::absolute(ipsw).map_err(|e| Error::io(ipsw, "resolve the IPSW path", e))?;
     if !custom {
         enter_recovery(paths, platform, tools, device)?;
     }
-    // ios 3 and 4 on the ipad only restore from a patched boot chain that is already running
-    if custom && device.product.starts_with("iPad") && matches!(ipsw_major(&ipsw), Some(3 | 4)) {
-        if device.product == "iPad1,1" {
+    // ios 3 and 4 on the ipad, and the powdersn0w ipod touch 4, only restore from a patched
+    // boot chain that is already running
+    let chain = device.product.starts_with("iPad") || (device.product == "iPod4,1" && nor_image.is_some());
+    if custom && chain && matches!(ipsw_major(&ipsw), Some(3 | 4)) {
+        // the a5 of the ipad 2 already runs a pwned iBSS
+        if !device.product.starts_with("iPad2,") {
             let ibss = patch_ibss(paths, platform, tools, device)?;
             tools.run("irecovery", &["-f", &ibss.display().to_string()])?;
             std::thread::sleep(Duration::from_secs(1));
@@ -197,6 +210,9 @@ fn restore_ipsw(
     if custom {
         args.push("-c".into());
     }
+    if let Some(image) = nor_image {
+        args.extend(["--nor-image".into(), image.display().to_string()]);
+    }
     if crate::ui::debug() {
         args.push("-d".into());
     }
@@ -209,6 +225,69 @@ fn restore_ipsw(
     command.cwd(&paths.tmp).run_streamed()?;
     print_restore_done(platform, device);
     Ok(())
+}
+
+// the ecid sits little endian in der tag 0x81 of the ticket
+pub fn ticket_ecid(ticket: &[u8]) -> Option<u64> {
+    let at = ticket.windows(2).position(|pair| pair == [0x81, 0x08])? + 2;
+    Some(u64::from_le_bytes(ticket.get(at..at + 8)?.try_into().ok()?))
+}
+
+const SCAB_SIZE: usize = 0x1200;
+
+// iboot ignores a short image, the padding goes inside the data tag so the header stays valid
+pub fn pad_scab(image: &mut Vec<u8>) -> Result<()> {
+    let bad = || Error::new("failed to pad the APTicket image");
+    let word = |image: &[u8], at: usize| -> Result<usize> {
+        let bytes = image.get(at..at + 4).ok_or_else(bad)?;
+        Ok(u32::from_le_bytes(bytes.try_into().map_err(|_| bad())?) as usize)
+    };
+    if !image.starts_with(b"3gmI") || image.len() > 0x1000 {
+        return Ok(());
+    }
+    let end = 20 + word(image, 8)?;
+    let (mut at, mut last) = (20, 0);
+    while at < end {
+        let size = word(image, at + 4)?;
+        if size < 12 {
+            return Err(bad());
+        }
+        last = at;
+        at += size;
+    }
+    if at != end || end > image.len() || image.get(last..last + 4) != Some(b"ATAD".as_slice()) {
+        return Err(bad());
+    }
+    let tag_size = word(image, last + 4)? + SCAB_SIZE - end;
+    image.resize(SCAB_SIZE, 0);
+    for (at, value) in [(last + 4, tag_size), (4, SCAB_SIZE), (8, SCAB_SIZE - 20)] {
+        image[at..at + 4].copy_from_slice(&(value as u32).to_le_bytes());
+    }
+    Ok(())
+}
+
+// the ticket of the base blob as an image that idevicerestore writes to nor
+fn apticket_image(paths: &Paths, tools: &Toolbox, device: &Device, blob: &Path) -> Result<PathBuf> {
+    let value = crate::plist::parse(&fs::read(blob)?)?;
+    let Some(crate::plist::Value::Data(ticket)) = value.get("APTicket") else {
+        return Err(Error::new(format!("{} has no APTicket", blob.display())));
+    };
+    let ecid = device.ecid.ok_or_else(|| Error::new("the device ECID is needed to check the APTicket"))?;
+    if ticket_ecid(ticket) != Some(ecid) {
+        return Err(Error::new("the APTicket belongs to another device"));
+    }
+    let work = paths.tmp.join("apticket");
+    fs::remove_dir(&work)?;
+    fs::create_dir(&work)?;
+    fs::write(&work.join("apticket.der"), ticket)?;
+    let template = std::path::absolute(paths.resource("firmware/src/scab_template.img3"))
+        .map_err(|e| Error::new(format!("cannot resolve the APTicket template: {e}")))?;
+    let image = work.join("applelogoT.img3");
+    img3::pack(tools, Path::new("apticket.der"), &image, &template, &work)?;
+    let mut bytes = fs::read(&image)?;
+    pad_scab(&mut bytes)?;
+    fs::write(&image, &bytes)?;
+    std::path::absolute(&image).map_err(|e| Error::io(&image, "resolve the APTicket image", e))
 }
 
 // the version in a file name like iPhone3,1_4.3.3_8J2_Restore.ipsw
@@ -436,58 +515,113 @@ pub fn pwn_dfu(
     if device.proc() == 1 {
         return Ok(());
     }
+    // the apple tv chips do not follow their names
+    let proc = match device.product.as_str() {
+        "AppleTV2,1" => 4,
+        "AppleTV3,1" => 5,
+        "AppleTV3,2" => 6,
+        _ => device.proc(),
+    };
     if device.mode == Mode::Dfu {
         let pwnd = irecovery_field(tools, "PWND")?;
         if !pwnd.is_empty() {
             crate::ui::log("Device seems to be already in pwned DFU mode");
-            if (7..=device::PROC_CHECKM8).contains(&device.proc()) {
-                if device.proc() == 7 && pwnd == "checkm8" {
-                    crate::ui::warn("Device is not pwned with ipwnder or updated gaster. Restoring and ramdisk booting will fail.");
-                }
+            if matches!(proc, 5 | 6) {
+                return send_unpacked_ibss(paths, platform, tools, device, proc, &pwnd);
+            }
+            if (7..=device::PROC_CHECKM8).contains(&proc) && pwnd == "gaster" {
                 tools.run("gaster", &["reset"])?;
             }
+            return Ok(());
+        }
+        // a pwned iBSS keeps running in DFU mode without any tag, its SRTG is no longer iBoot
+        if proc <= device::PROC_32BIT
+            && !device.product.starts_with("AppleTV")
+            && !irecovery_field(tools, "SRTG")?.starts_with("iBoot")
+        {
+            crate::ui::log("No SRTG for the device in DFU mode, it looks like pwned iBSS mode");
             return Ok(());
         }
     } else {
         if device.mode == Mode::Normal {
             enter_recovery(paths, platform, tools, device)?;
         }
+    }
+
+    // these need the exploit to be sent by an external board
+    if proc == 5 || (matches!(proc, 12 | 13) && device.usbliter8()) {
+        if device.mode != Mode::Dfu {
+            crate::dfu::enter(tools, device)?;
+        }
+        if proc == 5 {
+            wait_for_board(tools, "checkm8-a5", "RP2040/Pi Pico")?;
+            let pwnd = irecovery_field(tools, "PWND")?;
+            return send_unpacked_ibss(paths, platform, tools, device, proc, &pwnd);
+        }
+        return wait_for_board(tools, "usbliter8", "RP2350/Pi Pico 2");
+    }
+    if !matches!(proc, 4 | 6..=11) {
+        return Err(Error::new("this processor is not supported for pwnDFU"));
+    }
+    if device.mode != Mode::Dfu {
         crate::dfu::enter(tools, device)?;
     }
 
-    let tool_name = match (device.product.as_str(), device.proc()) {
-        ("AppleTV2,1", _) => "primepwn",
-        ("AppleTV3,2", _) => "ipwnder",
-        // these need the exploit to be sent by an external board
-        ("AppleTV3,1", _) | (_, 5) => return wait_for_board(tools, "checkm8-a5", "RP2040/Pi Pico"),
-        (_, 12 | 13) if device.usbliter8() => return wait_for_board(tools, "usbliter8", "RP2350/Pi Pico 2"),
-        (_, 4) => "primepwn",
-        (_, 6) => "a6meowing",
-        (_, 7..=11) => "gaster",
-        _ => return Err(Error::new("this processor is not supported for pwnDFU")),
-    };
-    crate::ui::log(&format!("Placing device in pwnDFU mode using {}", tool_name));
-    let mut command = tools.command(tool_name)?;
-    if tool_name == "gaster" {
-        command = command.arg("pwn");
-    }
-    let status = command.status()?;
-    if tool_name == "gaster" {
-        tools.run("gaster", &["reset"])?;
-    }
+    crate::ui::log("Placing device in pwnDFU mode using pwnagetool");
+    crate::ui::print("* If pwning gets stuck, cancel, enter DFU mode again and retry");
+    let status = pwnagetool(platform, tools)?.arg("-p").status()?;
     let pwnd = irecovery_field(tools, "PWND")?;
-    if pwnd.is_empty() {
-        // a6 lands in pwned iBSS without a PWND tag, and its SRTG is no longer iBoot
-        let a6_ibss = device.proc() == 6 && !irecovery_field(tools, "SRTG")?.starts_with("iBoot");
-        if a6_ibss && status == 0 {
-            crate::ui::log("Found the device in pwned iBSS mode");
-            return Ok(());
-        }
-        return Err(Error::new("failed to enter pwnDFU mode")
-            .hint("* Force restart the device, enter DFU mode and try again"));
+    if !pwnd.is_empty() {
+        crate::ui::log("Found device in pwned DFU mode.");
+        return if proc == 6 { send_unpacked_ibss(paths, platform, tools, device, proc, &pwnd) } else { Ok(()) };
     }
-    crate::ui::log("Found device in pwned DFU mode.");
-    Ok(())
+    // a6 lands in pwned iBSS without a PWND tag
+    if proc == 6 && status == 0 && !irecovery_field(tools, "SRTG")?.starts_with("iBoot") {
+        crate::ui::log("Found the device in pwned iBSS mode");
+        return Ok(());
+    }
+    Err(Error::new("failed to enter pwnDFU mode").hint("* Force restart the device, enter DFU mode and try again"))
+}
+
+pub fn pwnagetool(platform: &Platform, tools: &Toolbox) -> Result<CommandSpec> {
+    if platform.host == crate::platform::Host::Linux {
+        // the exploit needs the old enumeration order of the kernel
+        let parameter = "/sys/module/usbcore/parameters/old_scheme_first";
+        if std::fs::read_to_string(parameter).is_ok_and(|value| value.trim() != "Y") {
+            if let Err(error) = platform.elevate(CommandSpec::new("tee").arg(parameter).input("Y\n")).and_then(|command| command.run_streamed()) {
+                crate::ui::warn(&format!("Could not set {parameter}, pwning may fail: {}", error.message));
+            }
+        }
+        // libusb on arm boards needs root for the control transfers
+        if platform.arch != "x86_64" {
+            return platform.elevate(tools.command("pwnagetool")?);
+        }
+    }
+    tools.command("pwnagetool")
+}
+
+// a5 and a6 have to be running a pwned iBSS before anything else is sent
+fn send_unpacked_ibss(
+    paths: &Paths,
+    platform: &Platform,
+    tools: &Toolbox,
+    device: &Device,
+    proc: u8,
+    pwnd: &str,
+) -> Result<()> {
+    let packed = patch_ibss(paths, platform, tools, device)?;
+    let raw = packed.with_extension("");
+    let sent = if pwnd.ends_with("wnder") {
+        crate::ui::log("Sending packed iBSS...");
+        pwnagetool(platform, tools)?.arg("-l").arg(&packed).run_streamed()
+    } else if proc == 6 && pwnd == "meowing" {
+        crate::ui::log("Sending iBSS...");
+        tools.run("irecovery", &["-f", &packed.display().to_string()])
+    } else {
+        crate::ui::log("Sending unpacked iBSS...");
+        pwnagetool(platform, tools)?.arg("-l").arg(&raw).run_streamed()
+    };
+    sent.map_err(|error| error.hint("* Exit DFU mode, enter pwned DFU mode again and retry"))
 }
 
 fn irecovery_field(tools: &Toolbox, key: &str) -> Result<String> {
@@ -553,7 +687,7 @@ pub fn enter_kdfu(
         .ok_or_else(|| Error::new("kloader has no filename"))?
         .to_string_lossy()
         .into_owned();
-    fs::copy(&pwned, &target)?;
+    fs::copy(&pwned.with_extension(""), &target)?;
     fs::write_string(&script, &format!("chmod +x /tmp/{}\n/tmp/{} /tmp/pwnediBSS\n", tool_name, tool_name))?;
     crate::ssh::scp(tools, forward.port, "root", password, &[&kloader, &target, &script], "/tmp")?;
     crate::ui::log("Running kloader");
@@ -563,41 +697,62 @@ pub fn enter_kdfu(
     Ok(())
 }
 
-pub fn patch_ibss(paths: &Paths, platform: &Platform, tools: &Toolbox, device: &Device) -> Result<PathBuf> {
-    let (version, build) = device.latest_image().unwrap_or_else(|| ("10.3.3", "14G60"));
-    let _ = version;
-    let build = if device.product.starts_with("AppleTV") {
+// the firmware the pwned boot loaders are made from
+fn loader_build(device: &Device) -> String {
+    let (_, build) = device.latest_image().unwrap_or(("10.3.3", "14G60"));
+    if device.product.starts_with("AppleTV") {
         "10B809".to_string()
     } else if device.proc() == 4 {
         build.to_string()
     } else {
         "12H321".to_string()
-    };
+    }
+}
+
+// downloads one boot loader and unpacks its payload next to the original
+fn fetch_loader(
+    paths: &Paths,
+    platform: &Platform,
+    tools: &Toolbox,
+    device: &Device,
+    name: &str,
+) -> Result<PathBuf> {
+    let build = loader_build(device);
     let release = ipsw::release(paths, platform, &device.product, &build)?;
     let keys = crate::keys::fetch(paths, platform, &device.product, &build)?;
     let key = keys
-        .get("iBSS")
-        .ok_or_else(|| Error::new(format!("iBSS key is missing for {}", build)))?;
-    let work = paths.tmp.join("kdfu-patch");
+        .get(name)
+        .ok_or_else(|| Error::new(format!("{name} key is missing for {build}")))?;
+    let work = paths.tmp.join(format!("{name}-patch"));
+    fs::remove_dir(&work)?;
     fs::create_dir(&work)?;
-    let original = work.join("iBSS");
-    let mut pzb = tools.command("pzb")?;
-    pzb = pzb
+    let original = work.join(name);
+    tools
+        .command("pzb")?
         .args(["-g", &format!("Firmware/dfu/{}", key.filename), "-o"])
         .arg(&original)
-        .arg(&release.url);
-    pzb.cwd(&work).run_streamed()?;
-    if !original.is_file() {
-        return Err(Error::new("downloading iBSS failed"));
+        .arg(&release.url)
+        .cwd(&work)
+        .run_streamed()?;
+    if fs::size(&original) == 0 {
+        return Err(Error::new(format!("downloading {name} failed")));
     }
-    let dec = work.join("iBSS.dec");
-    tools.run("xpwntool", &[&original.display().to_string(), &dec.display().to_string(), "-iv", &key.iv, "-k", &key.key])?;
+    img3::unpack(tools, &device.product, &original, &work.join(format!("{name}.dec")), Some(key), Unpack::Payload, &work)?;
+    Ok(work)
+}
+
+// the packed iBSS for irecovery, the bare payload for kloader and pwnagetool sits next to it
+pub fn patch_ibss(paths: &Paths, platform: &Platform, tools: &Toolbox, device: &Device) -> Result<PathBuf> {
+    let work = fetch_loader(paths, platform, tools, device, "iBSS")?;
     let patched = work.join("pwnediBSS");
-    tools.run("iBoot32Patcher", &[&dec.display().to_string(), &patched.display().to_string(), "--rsa"])?;
-    if !patched.is_file() {
-        return Err(Error::new("patching iBSS failed"));
-    }
-    Ok(patched)
+    img3::kairos(tools, &work.join("iBSS.dec"), &patched, &["--rsa"], &work)?;
+    let packed = work.join("pwnediBSS.dfu");
+    img3::pack(tools, &patched, &packed, &work.join("iBSS"), &work)?;
+    let saved = paths.saved.join(&device.product);
+    fs::create_dir(&saved)?;
+    fs::copy(&patched, &saved.join("pwnediBSS"))?;
+    fs::copy(&packed, &saved.join("pwnediBSS.dfu"))?;
+    Ok(packed)
 }
 
 pub fn validate_shsh(path: &PathBuf) -> Result<()> {
@@ -702,6 +857,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_short_apticket_image_grows_inside_its_data_tag() {
+        // header, then one DATA tag of 4 payload bytes
+        let mut image = b"3gmI".to_vec();
+        for word in [36u32, 16, 0] {
+            image.extend(word.to_le_bytes());
+        }
+        image.extend(*b"BACS");
+        image.extend(*b"ATAD");
+        for word in [16u32, 4] {
+            image.extend(word.to_le_bytes());
+        }
+        image.extend([1, 2, 3, 4]);
+        pad_scab(&mut image).unwrap();
+        assert_eq!(image.len(), 0x1200);
+        assert_eq!(&image[4..12], &[0x00, 0x12, 0, 0, 0xec, 0x11, 0, 0]);
+        assert_eq!(u32::from_le_bytes(image[24..28].try_into().unwrap()), 0x1200 - 20);
+        assert!(pad_scab(&mut b"3gmI".to_vec()).is_err());
+    }
+
+    #[test]
+    fn the_ticket_ecid_is_read_little_endian() {
+        assert_eq!(ticket_ecid(&[0x30, 0x81, 0x08, 0x2a, 0, 0, 0, 0, 0, 0, 0]), Some(42));
+        assert_eq!(ticket_ecid(&[0x81, 0x08, 1]), None);
+    }
+
+    #[test]
     fn target_major_is_read() {
         let target = Target { version: "10.3.3".into(), ..Target::default() };
         assert_eq!(target.major(), 10);
@@ -719,7 +900,8 @@ pub fn enter_pwned(
     tools: &Toolbox,
     device: &Device,
 ) -> Result<()> {
-    if device.mode == Mode::Dfu {
+    // an a5 that left the board still needs its iBSS
+    if device.mode == Mode::Dfu && device.proc() != 5 {
         return Ok(());
     }
     if device.proc() == 5 && device.mode == Mode::Normal {
@@ -765,54 +947,17 @@ pub fn prepare_pwned_recovery(
 
 
 pub fn patch_ibec(paths: &Paths, platform: &Platform, tools: &Toolbox, device: &Device) -> Result<PathBuf> {
-    let (_, build) = device.latest_image().unwrap_or_else(|| ("10.3.3", "14G60"));
-    let build = if device.product.starts_with("AppleTV") {
-        "10B809".to_string()
-    } else if device.proc() == 4 {
-        build.to_string()
-    } else {
-        "12H321".to_string()
-    };
-    let release = ipsw::release(paths, platform, &device.product, &build)?;
-    let keys = crate::keys::fetch(paths, platform, &device.product, &build)?;
-    let key = keys
-        .get("iBEC")
-        .ok_or_else(|| Error::new(format!("iBEC key is missing for {}", build)))?;
-    let work = paths.tmp.join("ibec-patch");
-    fs::create_dir(&work)?;
-    let original = work.join("iBEC");
-    let mut pzb = tools.command("pzb")?;
-    pzb = pzb
-        .args(["-g", &format!("Firmware/dfu/{}", key.filename), "-o"])
-        .arg(&original)
-        .arg(&release.url)
-        .cwd(&work);
-    pzb.run_streamed()?;
-    if !original.is_file() {
-        return Err(Error::new("downloading iBEC failed"));
-    }
-    let dec = work.join("iBEC.dec");
-    tools.run("xpwntool", &[&original.display().to_string(), &dec.display().to_string(), "-iv", &key.iv, "-k", &key.key])?;
+    let work = fetch_loader(paths, platform, tools, device, "iBEC")?;
     let patched = work.join("iBEC.patched");
     let address = if device.proc() == 4 { "0x40000000" } else { "0x80000000" };
-    tools.run(
-        "iBoot32Patcher",
-        &[
-            &dec.display().to_string(),
-            &patched.display().to_string(),
-            "--rsa",
-            "--ticket",
-            "-b",
-            "rd=md0 -v amfi=0xff cs_enforcement_disable=1",
-            "-c",
-            "go",
-            address,
-        ],
+    img3::kairos(
+        tools,
+        &work.join("iBEC.dec"),
+        &patched,
+        &["--rsa", "--ticket", "-b", "rd=md0 serial=3 amfi=0xff cs_enforcement_disable=1", "-c", "go", address],
+        &work,
     )?;
     let dfu = work.join("pwnediBEC.dfu");
-    tools.run("xpwntool", &[&patched.display().to_string(), &dfu.display().to_string(), "-t", &original.display().to_string()])?;
-    if !dfu.is_file() {
-        return Err(Error::new("patching iBEC failed"));
-    }
+    img3::pack(tools, &patched, &dfu, &work.join("iBEC"), &work)?;
     Ok(dfu)
 }

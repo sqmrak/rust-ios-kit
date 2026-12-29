@@ -294,9 +294,27 @@ impl<'a> Session<'a> {
     fn restore_options(&mut self) -> Result<()> {
         loop {
             let custom = self.device.is_32bit();
+            let jailbreak = self.opts.jailbreak;
+            let cydia = self.opts.cydia;
+            let hacktivation = ["iPhone1,", "iPhone2,", "iPhone3,", "iPad1,", "iPod4,"]
+                .iter()
+                .any(|prefix| self.device.product.starts_with(prefix));
+            let debs = self.opts.debs;
             let mut switches: Vec<(&str, &mut bool)> = vec![("Skip IPSW Verification", &mut self.opts.skip_verify)];
             if custom {
                 switches.push(("Jailbreak Option", &mut self.opts.jailbreak));
+                if jailbreak {
+                    if hacktivation {
+                        switches.push(("Hacktivate Option", &mut self.opts.hacktivate));
+                    }
+                    switches.push(("Install Cydia", &mut self.opts.cydia));
+                    switches.push(("Install Melder", &mut self.opts.melder));
+                    switches.push(("Install OpenSSH", &mut self.opts.openssh));
+                    if cydia {
+                        switches.push(("Cydia Stashing", &mut self.opts.stashing));
+                    }
+                    switches.push(("Additional DEB Packages", &mut self.opts.debs));
+                }
                 switches.push(("Verbose Boot", &mut self.opts.verbose));
                 switches.push(("Memory Option", &mut self.opts.memory));
                 switches.push(("Disable Baseband Update", &mut self.opts.disable_bbupdate));
@@ -313,18 +331,56 @@ impl<'a> Session<'a> {
                 .iter()
                 .map(|(label, on)| format!("[{}] {}", if **on { "x" } else { " " }, ui::tr(label)))
                 .collect();
+            if custom {
+                items.push("System Partition Size".to_string());
+            }
             items.push("Go Back".to_string());
             let refs: Vec<&str> = items.iter().map(String::as_str).collect();
-            let device = [format!("{} · iOS {}", self.device.name, self.device.version)];
+            let device = [
+                format!("{} · iOS {}", self.device.name, self.device.version),
+                format!("{}: +{} MB", ui::tr("System Partition Size"), self.opts.system_partition),
+            ];
             let choice = ui::select_menu("Restore Options", &device, &refs)?;
             match switches.get_mut(choice) {
                 Some((_, on)) => {
                     **on = !**on;
                     crate::platform::set_keep_finder_stopped(self.opts.no_finder);
                 }
+                None if items[choice] == "System Partition Size" => self.ask_system_partition()?,
                 None => return Ok(()),
             }
+            if self.opts.debs && !debs {
+                self.ask_debs_folder()?;
+            }
         }
+    }
+
+    fn ask_system_partition(&mut self) -> Result<()> {
+        let value = ui::read_line("Enter the additional size in MB (minimum 50, empty to cancel): ")?;
+        match value.trim().parse::<u32>() {
+            Ok(size) if size >= crate::options::MIN_SYSTEM_PARTITION => self.opts.system_partition = size,
+            _ if value.trim().is_empty() => {}
+            _ => ui::warn("The size must be a number of 50 or greater"),
+        }
+        Ok(())
+    }
+
+    // the switch stays off when the folder cannot be used
+    fn ask_debs_folder(&mut self) -> Result<()> {
+        let value = ui::read_line("Enter the path to the folder with .deb files: ")?;
+        if value.trim().is_empty() {
+            self.opts.debs = false;
+            return Ok(());
+        }
+        let folder = std::path::PathBuf::from(value.trim());
+        match crate::dpkg::deb_files(&folder) {
+            Ok(_) => self.opts.debs_path = Some(folder),
+            Err(error) => {
+                ui::report(&error);
+                self.opts.debs = false;
+            }
+        }
+        Ok(())
     }
 
     fn pick_latest(&mut self) -> Result<()> {
@@ -407,7 +463,10 @@ impl<'a> Session<'a> {
             self.restore_a12a13()?;
         } else if self.target.tethered {
             self.restore_tethered()?;
-        } else if self.opts.jailbreak && self.is_apple_tv() {
+        } else if self.is_apple_tv()
+            && custom::jailbreak_applies(&self.device.product, &self.target.version, false, self.opts.jailbreak)
+            && crate::atv::can_jailbreak_image(&self.device.product, &self.target.version)
+        {
             self.restore_atv_jailbreak()?;
         } else if self.target.signed {
             restore::restore_target(self.paths, self.platform, self.tools, &self.device, &self.target)?;
@@ -453,7 +512,9 @@ impl<'a> Session<'a> {
             let blob = shsh::save(self.paths, self.platform, self.tools, &self.device, &self.target.version, &self.target.build)?;
             self.target.shsh = Some(blob);
             // a5 and a6 restore a stock image with a saved blob through futurerestore
-            let changes = self.opts.jailbreak || self.opts.hacktivate || self.opts.activation_records
+            let jailbreak =
+                custom::jailbreak_applies(&self.device.product, &self.target.version, self.target.powder, self.opts.jailbreak);
+            let changes = jailbreak || self.opts.hacktivate || self.opts.activation_records
                 || self.opts.disable_bbupdate || self.opts.gasgauge_patch;
             if matches!(self.device.proc(), 5 | 6) && !changes {
                 restore::pwn_dfu(self.paths, self.platform, self.tools, &self.device, self.opts.pwned_dfu)?;
@@ -555,11 +616,6 @@ impl<'a> Session<'a> {
             restore::pwn_dfu(self.paths, self.platform, self.tools, &self.device, self.opts.pwned_dfu)?;
         }
         self.refresh()?;
-        // a board leaves the a5 in a raw pwned dfu, kdfu already runs a patched ibss
-        if self.device.proc() == 5 && self.tools.irecovery(&["-q"])?.lines().any(|line| line.starts_with("PWND")) {
-            let ibss = restore::patch_ibss(self.paths, self.platform, self.tools, &self.device)?;
-            self.tools.run("irecovery", &["-f", &ibss.display().to_string()])?;
-        }
         Ok(())
     }
 
@@ -1067,7 +1123,7 @@ impl<'a> Session<'a> {
             restore::enter_pwned(self.paths, self.platform, self.tools, &self.device)?;
             self.refresh()?;
         }
-        crate::ramdisk32::jailbreak(self.paths, self.platform, self.tools, &self.device, build, self.opts.stashing, self.opts.hacktivate)?;
+        crate::ramdisk32::jailbreak(self.paths, self.platform, self.tools, &self.device, build, &self.opts)?;
         ui::pause()
     }
 }

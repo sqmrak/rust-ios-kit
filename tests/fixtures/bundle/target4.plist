@@ -25,7 +25,6 @@
 </dict>
 </dict>
 <key>FirmwareReplace</key><dict>
-<key>APTicket</key><dict><key>File</key><string>Firmware/all_flash/all_flash.n90ap.production/applelogoT-640x960.s5l8930x.img3</string></dict>
 <key>AppleLogo</key><dict><key>File</key><string>Firmware/all_flash/all_flash.n90ap.production/applelogo7-640x960.s5l8930x.img3</string></dict>
 <key>NewAppleLogo</key><dict><key>File</key><string>Firmware/all_flash/all_flash.n90ap.production/applelogo-640x960.s5l8930x.img3</string></dict>
 <key>BatteryCharging0</key><dict><key>File</key><string>Firmware/all_flash/all_flash.n90ap.production/batterycharging0-640x960.s5l8930x.img3</string></dict>

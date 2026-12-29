@@ -228,6 +228,32 @@ impl Platform {
         cmd.run_streamed()
     }
 
+    // runs a command as root, a window has no terminal for a password prompt
+    pub fn elevate(&self, command: CommandSpec) -> Result<CommandSpec> {
+        if is_root() {
+            return Ok(command);
+        }
+        let elevate = if crate::frontend::get().is_some() { "pkexec" } else { "sudo" };
+        if shell::which(elevate).is_none() {
+            return Err(Error::new(format!("{elevate} is needed to run {} as root", command.program.display())));
+        }
+        let mut full = CommandSpec::new(elevate);
+        // the elevated process starts with a clean environment
+        if !command.env.is_empty() {
+            full = full.arg("env");
+            for (key, value) in &command.env {
+                let mut pair = key.clone();
+                pair.push("=");
+                pair.push(value);
+                full = full.arg(pair);
+            }
+        }
+        full = full.arg(&command.program).args(&command.args);
+        full.cwd = command.cwd;
+        full.stdin = command.stdin;
+        Ok(full)
+    }
+
     pub fn generator(&self) -> &'static str {
         self.host.as_str()
     }

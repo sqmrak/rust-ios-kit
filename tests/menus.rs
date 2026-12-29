@@ -161,7 +161,7 @@ fn menus_without_a_device() {
             mode: rik::device::Mode::Recovery,
             ..Device::default()
         };
-        let options = rik::options::parse(vec!["--lang=en".into(), "--activation-records".into()]).unwrap();
+        let options = rik::options::parse(vec!["--lang=en".into(), "--ipsw-actrec=1".into()]).unwrap();
         script.answers.lock().unwrap().extend(["Restore/Downgrade", "Latest iOS (7.1.2)", "Exit"]);
         rik::ui::set_language(options.language);
         rik::menu::run(&paths, &platform, &tools, device, &options).unwrap();
@@ -170,6 +170,21 @@ fn menus_without_a_device() {
         assert!(last.contains("Activation Records Option") && last.contains("OpenSSH"));
         assert!(!last.contains("Disable Baseband Update"));
         drop(errors);
+
+        // a cancelled folder prompt leaves the switch off, a small partition size is kept out
+        script.menus.lock().unwrap().clear();
+        script.answers.lock().unwrap().extend([
+            "Restore/Downgrade", "Restore Options", "System Partition Size", "600",
+            "System Partition Size", "10", "[ ] Additional DEB Packages", "", "Go Back", "Go Back", "Exit",
+        ]);
+        let options = rik::options::parse(vec!["--lang=en".into()]).unwrap();
+        let device = Device { product: "iPhone3,1".into(), mode: rik::device::Mode::Recovery, ..Device::default() };
+        rik::menu::run(&paths, &platform, &tools, device, &options).unwrap();
+        assert!(script.answers.lock().unwrap().is_empty());
+        let menus = script.menus.lock().unwrap();
+        let last = menus.iter().rev().find(|menu| menu.0 == "Restore Options").unwrap();
+        assert!(last.1.iter().any(|item| item == "[ ] Additional DEB Packages"));
+        drop(menus);
 
         let info = helpers.join("ideviceinfo");
         fs::write(&info, r#"#!/usr/bin/env bash

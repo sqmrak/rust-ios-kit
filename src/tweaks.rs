@@ -72,46 +72,51 @@ pub fn hacktivation_supported(device: &Device) -> bool {
         return false;
     }
     let product = device.product.as_str();
-    let version = device.version.as_str();
     if product.starts_with("iPhone1,") {
-        return ["3.1", "4.1", "4.2"].iter().any(|prefix| version.starts_with(prefix));
+        return true;
     }
     let listed = product == "iPad1,1" || product.starts_with("iPhone2,") || product.starts_with("iPhone3,") || product == "iPod4,1";
     listed && (3..=7).contains(&device.version_major())
 }
 
-// some targets have no lockdownd patch, a data_ark entry marks them activated instead
+// ios 7 has no lockdownd patch, a data_ark entry marks it activated instead
 pub fn uses_data_ark(device: &Device) -> bool {
-    let product = device.product.as_str();
-    let version = device.version.as_str();
-    (product == "iPhone3,3" && version.starts_with("4.2"))
-        || (product == "iPhone2,1" && version.starts_with("3.0"))
-        || (device.proc() == 1 && version.starts_with("3.") && version != "3.1.3")
-        || version.starts_with("7.")
+    device.version.starts_with("7.")
 }
 
 // the bundle folder name of the lockdownd patch, a4 and later share the 3gs patches except on 3.2
-pub fn hacktivate_bundle(device: &Device) -> String {
-    let shares = device.proc() >= 4 && device.product != "iPhone2,1" && !device.version.starts_with("3.2");
-    let product = if shares { "iPhone2,1" } else { device.product.as_str() };
-    format!("Down_{}_{}_", product, device.version)
+pub fn hacktivate_bundle(product: &str, proc: u8, version: &str) -> String {
+    let shares = proc >= 4 && product != "iPhone2,1" && !version.starts_with("3.2");
+    let product = if shares { "iPhone2,1" } else { product };
+    format!("Down_{product}_{version}_")
 }
 
-fn lockdownd_patch(paths: &Paths, device: &Device) -> Result<PathBuf> {
-    let prefix = hacktivate_bundle(device);
+pub fn lockdownd_patch(paths: &Paths, product: &str, proc: u8, version: &str) -> Result<PathBuf> {
+    let own = if product == "iPhone3,3" && version.starts_with("4.2") {
+        Some("patch/lockdownd.n92.8E200.patch")
+    } else if product == "iPhone2,1" && version.starts_with("3.0") {
+        Some("patch/lockdownd.n88.7A341.patch")
+    } else {
+        None
+    };
+    if let Some(own) = own {
+        let patch = paths.resource(own);
+        fs::ensure_file(&patch)?;
+        return Ok(patch);
+    }
+    let prefix = hacktivate_bundle(product, proc, version);
     fs::list_dir(&paths.resource("firmware/FirmwareBundles"))?
         .into_iter()
         .filter(|dir| fs::file_name(dir).starts_with(&prefix))
         .map(|dir| dir.join("lockdownd.patch"))
         .find(|patch| patch.is_file())
-        .ok_or_else(|| Error::new(format!("there is no lockdownd patch for {} iOS {}", device.product, device.version)))
+        .ok_or_else(|| Error::new(format!("there is no lockdownd patch for {product} iOS {version}")))
 }
 
 pub fn hacktivate(paths: &Paths, tools: &Toolbox, device: &Device) -> Result<()> {
     if !can_hacktivate(device) {
         return Err(Error::new("hacktivation is not supported for this device and version"));
     }
-    check_hacktivation_files(paths, device)?;
     let remote = Remote::booted(paths, tools)?;
     if !uses_data_ark(device) && remote.has(&format!("{LOCKDOWND}.orig"))? {
         return Err(Error::new("the device is already hacktivated").hint("* Use Revert Hacktivation to undo it"));
@@ -122,46 +127,20 @@ pub fn hacktivate(paths: &Paths, tools: &Toolbox, device: &Device) -> Result<()>
     Ok(())
 }
 
-// everything hacktivation copies or patches with, checked before the device is changed
-pub fn check_hacktivation_files(paths: &Paths, device: &Device) -> Result<()> {
-    if !uses_data_ark(device) {
-        lockdownd_patch(paths, device)?;
-    } else if device.product == "iPhone3,3" && device.version_major() == 4 {
-        fs::ensure_file(&paths.resource("jailbreak/bspqmishim.deb"))?;
-    }
-    Ok(())
-}
-
 // root is empty on a running system and the mount point of the system on the ramdisk
 pub fn apply_hacktivation(paths: &Paths, tools: &Toolbox, device: &Device, remote: &Remote<'_>, root: &str) -> Result<()> {
-    let ramdisk = !root.is_empty();
     let work = paths.tmp.join("hacktivate");
     fs::create_dir(&work)?;
     if uses_data_ark(device) {
         let ark = work.join("data_ark.plist");
         fs::write_string(&ark, "<plist><dict><key>com.apple.mobile.lockdown_cache-ActivationState</key><string>FactoryActivated</string></dict></plist>\n")?;
-        remote.put(&ark, &format!("{root}{DATA_ARK}"))?;
-        // the cdma iphone 4 loses its baseband on 4.x without the shim
-        if device.product == "iPhone3,3" && device.version_major() == 4 {
-            let shim = paths.resource("jailbreak/bspqmishim.deb");
-            if ramdisk {
-                // cydia installs it on the first boot, dpkg cannot run on the ramdisk
-                let folder = format!("{root}/private/var/root/Media/Cydia/AutoInstall");
-                remote.run(&format!("mkdir -p {folder}"))?;
-                remote.put(&shim, &format!("{folder}/bspqmishim.deb"))?;
-            } else {
-                remote.put(&shim, "/tmp/bspqmishim.deb")?;
-                remote.run("dpkg -i /tmp/bspqmishim.deb")?;
-            }
-        }
-        return Ok(());
+        return remote.put(&ark, &format!("{root}{DATA_ARK}"));
     }
     let target = format!("{root}{LOCKDOWND}");
     if remote.has(&format!("{target}.orig"))? {
         ui::warn("The device is already hacktivated");
         return Ok(());
     }
-    let patch = lockdownd_patch(paths, device)?;
     let original = work.join("lockdownd");
     let bytes = remote.read(&target)?;
     if bytes.is_empty() {
@@ -169,7 +148,12 @@ pub fn apply_hacktivation(paths: &Paths, tools: &Toolbox, device: &Device, remot
     }
     fs::write(&original, &bytes)?;
     let patched = work.join("lockdownd.patched");
-    tools.run("bspatch", &[&original.display().to_string(), &patched.display().to_string(), &patch.display().to_string()])?;
+    let files = [original.display().to_string(), patched.display().to_string()];
+    match lockdownd_patch(paths, &device.product, device.proc(), &device.version) {
+        Ok(patch) => tools.run("bspatch", &[&files[0], &files[1], &patch.display().to_string()])?,
+        // versions without a shipped patch are patched by searching the binary
+        Err(_) => tools.run("hacktivated", &[&files[0], &files[1]])?,
+    }
     if fs::size(&patched) == 0 {
         return Err(Error::new("patching lockdownd failed"));
     }
@@ -443,7 +427,7 @@ mod tests {
     fn hacktivation_follows_the_original_list() {
         for (product, version, allowed) in [
             ("iPhone1,2", "4.2.1", true),
-            ("iPhone1,1", "3.0", false),
+            ("iPhone1,1", "3.0", true),
             ("iPhone2,1", "6.1.6", true),
             ("iPhone3,1", "7.1.2", true),
             ("iPod4,1", "6.1.6", true),
@@ -455,12 +439,11 @@ mod tests {
     }
 
     #[test]
-    fn patches_are_shared_with_the_3gs_and_data_ark_covers_the_rest() {
-        assert_eq!(hacktivate_bundle(&device("iPhone3,1", "6.1.3")), "Down_iPhone2,1_6.1.3_");
-        assert_eq!(hacktivate_bundle(&device("iPad1,1", "3.2.2")), "Down_iPad1,1_3.2.2_");
-        assert!(uses_data_ark(&device("iPhone3,3", "4.2.6")));
+    fn patches_are_shared_with_the_3gs_and_data_ark_covers_ios_7() {
+        assert_eq!(hacktivate_bundle("iPhone3,1", 4, "6.1.3"), "Down_iPhone2,1_6.1.3_");
+        assert_eq!(hacktivate_bundle("iPad1,1", 4, "3.2.2"), "Down_iPad1,1_3.2.2_");
         assert!(uses_data_ark(&device("iPhone2,1", "7.0")));
-        assert!(!uses_data_ark(&device("iPhone2,1", "6.1.3")));
+        assert!(!uses_data_ark(&device("iPhone3,3", "4.2.6")));
     }
 
     #[test]

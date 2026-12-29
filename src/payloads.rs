@@ -5,7 +5,40 @@
 pub struct Choices {
     pub stashing: bool,
     pub openssh: bool,
+    pub cydia: bool,
+    pub melder: bool,
+    // packages of the user, archived into ipsw_debs.tar
+    pub debs: bool,
     pub tethered: bool,
+    // the target takes the baseband of another firmware
+    pub other: bool,
+}
+
+// built for every image, next to the archives of the resources
+pub const STATUS_TAR: &str = "status.tar";
+pub const DEBS_TAR: &str = "ipsw_debs.tar";
+
+// the package managers, the shell tools and what they need to run
+fn packages(files: &mut Vec<String>, major: u32, choices: Choices) {
+    files.push("bootstrap.tar.gz".into());
+    if choices.cydia {
+        files.push("cydia.tar".into());
+    }
+    if choices.melder && major >= 3 {
+        files.push("melder.tar".into());
+    }
+    if choices.debs {
+        files.push(DEBS_TAR.into());
+    }
+    if !choices.stashing {
+        files.push("nostash.tar".into());
+    }
+}
+
+fn openssh(files: &mut Vec<String>, choices: Choices) {
+    if choices.openssh {
+        files.extend(["sshdeb.tar", "openssh.tar.gz", "openssl.tar.gz"].map(String::from));
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -34,103 +67,81 @@ pub fn uses_daibutsu(product: &str, proc: u8, version: &str) -> bool {
 
 pub fn jailbreak(product: &str, proc: u8, version: &str, build: &str, choices: Choices) -> Payloads {
     let (major, minor, patch) = (number(version, 0), number(version, 1), number(version, 2));
-    let legacy = legacy_builder(version);
+    // the 3gs takes every version through xpwn
+    let legacy = legacy_builder(version) || product == "iPhone2,1";
     let punchable = major == 4 && minor == 2 && (patch == 1 || (6..=8).contains(&patch));
     let greenpois0n = format!("greenpois0n/{product}_{build}.tar");
     let mut files: Vec<String> = Vec::new();
-    let mut add = |name: &str| files.push(name.to_string());
 
     match (major, minor) {
-        (8, 0..=2) if proc == 5 => add("everuntether.tar"),
+        (8, 0..=2) if proc == 5 => files.push("everuntether.tar".into()),
         (9, 3) if patch >= 5 => {}
-        (9, _) if !legacy => add("everuntether.tar"),
-        (6, _) => add("aquila_6.tar"),
-        (5, _) => add(&format!("g1lbertJB/{product}_{build}.tar")),
-        (4, 3) => add("aquila_4.tar"),
-        (4, 0 | 1) | (3, 2) if legacy => add(&greenpois0n),
-        (4, 2) if patch >= 9 => add("aquila_4_cdma.tar"),
-        (4, 2) if punchable && !legacy => add(&greenpois0n),
+        (9, _) if !legacy => files.push("everuntether.tar".into()),
+        (6, _) => files.push("aquila_6.tar".into()),
+        (5, _) => files.push(format!("g1lbertJB/{product}_{build}.tar")),
+        (4, 3) => files.push("aquila_4.tar".into()),
+        (4, 0 | 1) | (3, 2) if legacy => files.push(greenpois0n.clone()),
+        (4, 2) if patch >= 9 && !legacy => files.push("aquila_4_cdma.tar".into()),
+        (4, 2) if punchable && !legacy => files.push(greenpois0n.clone()),
         _ => {}
     }
-    match major {
-        8 | 9 if !legacy => add("fstab8.tar"),
-        7 if !legacy => add("fstab7.tar"),
-        4 => add("fstab_old.tar"),
-        2 | 3 => add("fstab_old.tar"),
-        _ => add("fstab_rw.tar"),
-    }
-    add("freeze.tar.gz");
-    if major >= 3 {
-        add("melder.tar");
-    }
-    if !choices.stashing {
-        add("nostash.tar");
-    }
-    let mut punchd = !legacy && punchable;
+    files.push(
+        match major {
+            8 | 9 if !legacy => "fstab8.tar",
+            7 if !legacy => "fstab7.tar",
+            2..=4 => "fstab_old.tar",
+            _ => "fstab_rw.tar",
+        }
+        .into(),
+    );
+    packages(&mut files, major, choices);
+    let punchd = punchable && (!legacy || proc != 1);
     if legacy {
-        if punchable && proc != 1 {
-            punchd = true;
-            add(&greenpois0n);
-        } else if version == "3.1.3" && proc != 1 && product != "iPhone2,1" {
-            add(&greenpois0n);
+        if punchd || (version == "3.1.3" && proc != 1 && product != "iPhone2,1") {
+            files.push(greenpois0n);
         }
-    }
-    if matches!(major, 3..=5) {
-        add("cydiasubstrate5.tar");
-    }
-    if !legacy && major == 9 {
-        add("launchctl.tar");
-    }
-    if choices.openssh {
-        for name in ["sshdeb.tar", "openssh.tar.gz", "openssl.tar.gz"] {
-            add(name);
+        if matches!(major, 3..=5) {
+            files.push("cydiasubstrate5.tar".into());
         }
+        if major == 3 && choices.cydia {
+            files.push("cydiahttpatch.tar".into());
+        }
+    } else if major == 9 {
+        files.push("launchctl.tar".into());
+    } else if major == 5 {
+        files.push("cydiasubstrate5.tar".into());
     }
+    openssh(&mut files, choices);
     if !legacy && major == 5 && choices.tethered {
-        add("g1lbertJB/install.tar");
+        files.push("g1lbertJB/install.tar".into());
     }
     if !matches!(major, 2..=4) {
-        add("LukeZGD.tar");
+        files.push("LukeZGD.tar".into());
     }
-    if legacy && product == "iPhone3,3" && major == 4 {
-        add("bspqmishim.tar");
+    if !legacy && product == "iPhone3,3" && (major, minor) == (4, 2) && choices.other {
+        files.push("bspqmishim.tar".into());
     }
+    files.push(STATUS_TAR.into());
     Payloads { files, punchd, daibutsu: uses_daibutsu(product, proc, version), legacy_builder: legacy }
 }
 
 // the archives of a restore with a base ipsw, powdersn0w patches the system itself on 6, 8 and 9
-pub fn powder(product: &str, version: &str, build: &str, stashing: bool) -> Vec<String> {
+pub fn powder(product: &str, version: &str, build: &str, choices: Choices) -> Vec<String> {
     let major = number(version, 0);
-    let ios4 = major == 4;
     let mut files: Vec<String> = Vec::new();
-    let mut add = |name: &str| files.push(name.to_string());
-    if ios4 {
-        add("aquila_4.tar");
-        add("fstab_old.tar");
-        add("cydiasubstrate5.tar");
-    } else if major == 7 {
-        add("aquila_7.tar");
-    } else if major == 5 {
-        add(&format!("g1lbertJB/{product}_{build}.tar"));
-        add("cydiasubstrate5.tar");
-    }
-    add("freeze.tar.gz");
-    add("melder.tar");
     match major {
-        4 => {}
-        8 | 9 => add("fstab8.tar"),
-        7 => add("fstab7.tar"),
-        _ => add("fstab_rw.tar"),
+        4 => files.extend(["aquila_4.tar", "fstab_old.tar", "cydiasubstrate5.tar"].map(String::from)),
+        5 => files.extend([format!("g1lbertJB/{product}_{build}.tar"), "cydiasubstrate5.tar".into(), "fstab_rw.tar".into()]),
+        7 => files.extend(["aquila_7.tar", "fstab7.tar"].map(String::from)),
+        8 | 9 => files.push("fstab8.tar".into()),
+        _ => files.push("fstab_rw.tar".into()),
     }
-    if !stashing {
-        add("nostash.tar");
+    packages(&mut files, major, choices);
+    openssh(&mut files, choices);
+    if major != 4 {
+        files.push("LukeZGD.tar".into());
     }
-    for name in ["sshdeb.tar", "openssh.tar.gz", "openssl.tar.gz"] {
-        add(name);
-    }
-    if !ios4 {
-        add("LukeZGD.tar");
-    }
+    files.push(STATUS_TAR.into());
     files
 }
 
@@ -156,8 +167,12 @@ pub fn reboot_script(product: &str, version: &str, build: &str) -> String {
 mod tests {
     use super::*;
 
+    fn all() -> Choices {
+        Choices { openssh: true, cydia: true, melder: true, ..Choices::default() }
+    }
+
     fn files(product: &str, proc: u8, version: &str) -> Vec<String> {
-        jailbreak(product, proc, version, "B", Choices { openssh: true, ..Choices::default() }).files
+        jailbreak(product, proc, version, "B", all()).files
     }
 
     fn fstab(list: &[String]) -> Vec<&str> {
@@ -200,7 +215,7 @@ mod tests {
             ("7.1.2", "fstab7.tar", Some("aquila_7.tar")),
             ("9.3.5", "fstab8.tar", None),
         ] {
-            let list = powder("iPhone4,1", version, "B", false);
+            let list = powder("iPhone4,1", version, "B", all());
             assert_eq!(fstab(&list), [fstab_name], "{version}");
             let found = list.iter().find(|name| name.contains("aquila") || name.starts_with("g1lbertJB"));
             assert_eq!(found.map(String::as_str), untether, "{version}");
@@ -208,9 +223,22 @@ mod tests {
     }
 
     #[test]
-    fn stashing_and_openssh_are_choices() {
-        let list = jailbreak("iPhone3,1", 4, "6.1.3", "B", Choices { stashing: true, ..Choices::default() }).files;
-        assert!(!list.iter().any(|name| name == "nostash.tar" || name == "sshdeb.tar"));
+    fn the_options_choose_the_archives() {
+        let has = |list: &[String], name: &str| list.iter().any(|item| item == name);
+        let list = jailbreak("iPhone3,1", 4, "6.1.3", "B", Choices { stashing: true, cydia: true, ..Choices::default() }).files;
+        assert!(has(&list, "cydia.tar") && !has(&list, "melder.tar"));
+        assert!(!has(&list, "nostash.tar") && !has(&list, "sshdeb.tar") && !has(&list, DEBS_TAR));
+        let list = powder("iPhone4,1", "6.1.3", "B", Choices { melder: true, debs: true, ..Choices::default() });
+        assert!(has(&list, "melder.tar") && has(&list, DEBS_TAR) && !has(&list, "cydia.tar"));
+        assert_eq!(list.last().map(String::as_str), Some(STATUS_TAR));
+    }
+
+    #[test]
+    fn the_3gs_takes_the_xpwn_list() {
+        let list = jailbreak("iPhone2,1", 4, "4.2.1", "8C148", all());
+        assert!(list.punchd && list.legacy_builder);
+        assert!(list.files.iter().any(|name| name == "greenpois0n/iPhone2,1_8C148.tar"));
+        assert!(jailbreak("iPhone2,1", 4, "3.1.3", "7E18", all()).files.iter().any(|name| name == "cydiahttpatch.tar"));
     }
 
     #[test]

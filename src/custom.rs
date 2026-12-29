@@ -4,6 +4,8 @@ use crate::error::{Error, Result};
 use crate::fs;
 use crate::baseband;
 use crate::bundle::{self, Role};
+use crate::dpkg;
+use crate::img3::{self, Unpack};
 use crate::ipsw;
 use crate::payloads;
 use crate::keys::{self, Keys};
@@ -25,19 +27,24 @@ pub struct Request<'a> {
     pub jailbreak: bool,
     pub memory: bool,
     pub verbose: bool,
+    pub cydia: bool,
+    pub melder: bool,
+    pub openssh: bool,
+    // a folder with packages that cydia installs on the first start
+    pub debs: Option<PathBuf>,
+    // megabytes added to the system partition
+    pub system_partition: u32,
     pub stashing: bool,
     pub hacktivate: bool,
     pub disable_bbupdate: bool,
     pub dead_bb: bool,
     pub gasgauge: bool,
     pub activation_records: bool,
-    pub skip_first: bool,
     pub bootargs: Option<String>,
 }
 
 // options of the restore ramdisk when its own plist gives none
 const FALLBACK_ROOT_SIZE: u32 = 1000;
-const SYSTEM_PARTITION: &str = "500";
 
 fn needs_custom_image(request: &Request<'_>) -> bool {
     let jailbreak = request.jailbreak
@@ -93,7 +100,7 @@ pub fn prepare(request: &mut Request<'_>) -> Result<PathBuf> {
         request.device.proc(),
         &request.target.version,
         &request.target.build,
-        payloads::Choices { stashing: request.stashing, openssh: true, tethered: request.target.tethered },
+        choices(request),
     );
     let apple_tv = product.starts_with("AppleTV");
     if apple_tv && request.jailbreak && !crate::atv::can_jailbreak_image(product, &request.target.version) {
@@ -132,7 +139,7 @@ pub fn prepare(request: &mut Request<'_>) -> Result<PathBuf> {
         args.push("-memory".into());
     }
     args.extend(["-ramdiskgrow".into(), "10".into()]);
-    args.extend(["-S".into(), SYSTEM_PARTITION.into()]);
+    args.extend(["-S".into(), request.system_partition.to_string()]);
     let update_baseband = request.device.has_baseband() && !request.disable_bbupdate;
     if update_baseband {
         args.push("-bbupdate".into());
@@ -160,6 +167,9 @@ pub fn prepare(request: &mut Request<'_>) -> Result<PathBuf> {
             args.push(file.display().to_string());
         }
     }
+    if let Some(extra) = trek_link(request, &work)? {
+        args.push(extra);
+    }
 
     let builder = if legacy { "ipsw" } else { "powdersn0w" };
     let command = request.tools.command(builder)?.args(&args);
@@ -173,15 +183,17 @@ pub fn prepare(request: &mut Request<'_>) -> Result<PathBuf> {
     if update_baseband && request.device.proc() >= 5 && request.target.version != latest {
         replace_baseband(request, &work)?;
     }
-    if request.target.major() == 4 && !legacy {
-        patch_boot_chain(request, &ipsw, &keys, &work)?;
-    } else if product == "iPhone2,1" && request.target.major() >= 5 {
+    if (request.target.major() == 4 && !legacy) || (product == "iPhone2,1" && request.target.major() >= 5) {
         patch_boot_chain(request, &ipsw, &keys, &work)?;
     }
-    if request.gasgauge || device::build_is_beta(&request.target.build) {
+    if !legacy {
+        later_nand(request, &keys, &work)?;
+    }
+    if request.gasgauge || device::build_is_beta(&request.target.build) || request.target.version.starts_with("3.2") {
         multipatch(request, &ipsw, &work)?;
     }
 
+    crate::marker::write(&marker(request), &output, &work)?;
     fs::copy(&output, &custom)?;
     request.target.custom = Some(custom.clone());
     crate::ui::log(&format!("Custom IPSW saved at {}", custom.display()));
@@ -204,12 +216,19 @@ fn restore_plist_name(restore: &Value, key: &str) -> Result<String> {
     Ok(name.to_string())
 }
 
-pub(crate) fn decrypt(request: &Request<'_>, work: &Path, input: &str, output: &str, key: &keys::Key, extra: &[&str]) -> Result<()> {
-    let mut command = request.tools.command("xpwntool")?.args([input, output]);
-    if !key.iv.is_empty() {
-        command = command.args(["-iv", &key.iv, "-k", &key.key]);
-    }
-    command.args(extra).cwd(work).run_streamed()
+pub(crate) fn unpack(
+    request: &Request<'_>,
+    work: &Path,
+    input: &str,
+    output: &str,
+    key: Option<&keys::Key>,
+    kind: Unpack,
+) -> Result<()> {
+    img3::unpack(request.tools, &request.device.product, Path::new(input), Path::new(output), key, kind, work)
+}
+
+pub(crate) fn pack(request: &Request<'_>, work: &Path, input: &str, output: &str, template: &str) -> Result<()> {
+    img3::pack(request.tools, Path::new(input), Path::new(output), Path::new(template), work)
 }
 
 fn hfsplus(request: &Request<'_>, work: &Path, args: &[&str]) -> Result<()> {
@@ -221,7 +240,7 @@ fn root_size(request: &Request<'_>, ipsw: &Path, keys: &Keys, ramdisk: &str, wor
         return Ok(bundle::root_size_of_old_systems(&request.device.product, request.device.proc()));
     }
     ipsw::extract_member(ipsw, ramdisk, &work.join(ramdisk))?;
-    decrypt(request, work, ramdisk, "Ramdisk.raw", keys.require("RestoreRamdisk")?, &[])?;
+    unpack(request, work, ramdisk, "Ramdisk.raw", Some(keys.require("RestoreRamdisk")?), Unpack::Payload)?;
     let model = &request.device.model;
     for name in [format!("options.{model}.plist"), "options.plist".to_string()] {
         let extracted = work.join(&name);
@@ -328,6 +347,9 @@ pub(crate) fn write_bundle(request: &Request<'_>, image: &Image<'_>, work: &Path
         }
         fs::write_string(&all_flash, &text)?;
     }
+    if let Some(patch) = bundle::commcenter_patch(&device.product, version, build, request.target.other) {
+        fs::copy(&request.paths.resource("patch").join(patch), &dir.join("CommCenter.patch"))?;
+    }
     fs::write_string(&dir.join("Info.plist"), &plist::write_xml(&generated.info))?;
     if let Some(config) = bundle::config(
         role,
@@ -335,6 +357,7 @@ pub(crate) fn write_bundle(request: &Request<'_>, image: &Image<'_>, work: &Path
         request.jailbreak,
         request.verbose,
         request.bootargs.as_deref(),
+        image.powdersn0w,
     ) {
         fs::write_string(&work.join("FirmwareBundles/config.plist"), &plist::write_xml(&config))?;
     }
@@ -350,13 +373,7 @@ pub(crate) fn saved_tar(request: &Request<'_>, kind: &str) -> Result<String> {
 }
 
 fn uses_data_ark(request: &Request<'_>) -> bool {
-    let version = request.target.version.as_str();
-    let product = request.device.product.as_str();
-    (product == "iPhone3,3" && version.starts_with("4.2"))
-        || (product == "iPhone2,1" && version.starts_with("3.0"))
-        || (request.device.proc() == 1 && version.starts_with("3.") && version != "3.1.3")
-        || request.target.major() == 7
-        || device::build_is_beta(&request.target.build)
+    request.target.major() == 7 || device::build_is_beta(&request.target.build)
 }
 
 // puts the lockdownd patch into the bundle, or returns the archive that activates by data_ark
@@ -366,18 +383,12 @@ pub(crate) fn hacktivate(request: &Request<'_>, bundle_dir: &Path) -> Result<Opt
         fs::ensure_file(&tar)?;
         return Ok(Some(tar.display().to_string()));
     }
-    let version = &request.target.version;
-    let mut product = request.device.product.as_str();
-    if request.device.proc() >= 4 && product != "iPhone2,1" && !version.starts_with("3.2") {
-        product = "iPhone2,1";
-    }
-    let prefix = format!("Down_{product}_{version}_");
-    let patch = fs::list_dir(&request.paths.resource("firmware/FirmwareBundles"))?
-        .into_iter()
-        .filter(|dir| fs::file_name(dir).starts_with(&prefix))
-        .map(|dir| dir.join("lockdownd.patch"))
-        .find(|patch| patch.is_file())
-        .ok_or_else(|| Error::new("there is no lockdownd patch for this device and version"))?;
+    let patch = crate::tweaks::lockdownd_patch(
+        request.paths,
+        &request.device.product,
+        request.device.proc(),
+        &request.target.version,
+    )?;
     fs::copy(&patch, &bundle_dir.join("lockdownd.patch"))?;
     Ok(None)
 }
@@ -407,10 +418,34 @@ fn atv_payloads(request: &Request<'_>) -> Result<Vec<String>> {
     Ok(own.chain(shared.iter().map(|name| name.to_string())).collect())
 }
 
+pub(crate) fn choices(request: &Request<'_>) -> payloads::Choices {
+    payloads::Choices {
+        stashing: request.stashing,
+        openssh: request.openssh,
+        cydia: request.cydia,
+        melder: request.melder,
+        debs: request.debs.is_some(),
+        tethered: request.target.tethered,
+        other: request.target.other,
+    }
+}
+
 pub(crate) fn jailbreak_payloads(request: &Request<'_>, names: &[String], work: &Path) -> Result<Vec<PathBuf>> {
     let resources = request.paths.resource("jailbreak");
     let mut files = Vec::new();
     for name in names {
+        if name == payloads::STATUS_TAR {
+            let managers = dpkg::Managers { cydia: request.cydia, melder: request.melder, remove_patcyh: false };
+            dpkg::status_tar(&resources, &resources.join("bootstrap.tar.gz"), &work.join(name), managers)?;
+            files.push(work.join(name));
+            continue;
+        }
+        if name == payloads::DEBS_TAR {
+            let folder = request.debs.as_deref().ok_or_else(|| Error::new("no folder with packages was selected"))?;
+            dpkg::debs_tar(folder, &work.join(name))?;
+            files.push(work.join(name));
+            continue;
+        }
         let source = resources.join(name);
         // a silently missing archive would build an image that cannot boot
         fs::ensure_file(&source)?;
@@ -424,6 +459,91 @@ pub(crate) fn jailbreak_payloads(request: &Request<'_>, names: &[String], work: 
         }
     }
     Ok(files)
+}
+
+// ios 5 on the 4s looks for the personalized baseband here, the restore writes it to the ios 6 path
+pub(crate) fn trek_link(request: &Request<'_>, work: &Path) -> Result<Option<String>> {
+    if request.device.product != "iPhone4,1" || request.target.major() != 5 || request.disable_bbupdate {
+        return Ok(None);
+    }
+    fs::write(&work.join("trek-personalized.tar"), &crate::powder::trek_link_tar())?;
+    Ok(Some("trek-personalized.tar".to_string()))
+}
+
+pub(crate) fn marker(request: &Request<'_>) -> crate::marker::Marker {
+    let personal = request.activation_records || (request.disable_bbupdate && !request.dead_bb);
+    crate::marker::Marker {
+        ecid: request.device.ecid.filter(|_| personal),
+        base_version: request.target.base_version.clone(),
+        powder: request.target.powder,
+        tethered: request.target.tethered,
+        other: request.target.other,
+        special: request.target.special,
+        jailbreak: request.jailbreak,
+        gasgauge: request.gasgauge,
+    }
+}
+
+// restore loaders and kernels that predate later nand revisions, without them the restore of
+// later hardware fails. a failure leaves the image usable on the earlier ones
+pub(crate) fn later_nand(request: &Request<'_>, keys: &Keys, work: &Path) -> Result<()> {
+    let product = request.device.product.as_str();
+    let version = request.target.version.as_str();
+    let (chips, ppn) = (img3::nand_chips(product, version), img3::ppn_pools(product, version));
+    let mut flags: Vec<&str> = Vec::new();
+    if chips {
+        flags.push("--nand-chips");
+    }
+    if ppn {
+        flags.push("--ppn-pools");
+    }
+    if !flags.is_empty() {
+        crate::ui::log(&format!("Patching the restore iBEC for later NAND: {}", flags.join(" ")));
+        let member = format!("Firmware/dfu/iBEC.{}ap.RELEASE.dfu", request.device.model);
+        ipsw::extract_member(&work.join("temp.ipsw"), &member, &work.join("iBEC.orig"))?;
+        unpack(request, work, "iBEC.orig", "iBEC.dec", keys.get("iBEC"), Unpack::Payload)?;
+        match img3::kairos(request.tools, Path::new("iBEC.dec"), Path::new("iBEC.nand"), &flags, work) {
+            Ok(()) => {
+                fs::create_dir(&work.join("Firmware/dfu"))?;
+                pack(request, work, "iBEC.nand", &member, "iBEC.orig")?;
+                add_to_image(work, &[&member])?;
+            }
+            Err(error) => crate::ui::warn(&format!("Failed to patch the restore iBEC for later NAND: {}", error.message)),
+        }
+    }
+    if !ppn {
+        return Ok(());
+    }
+    crate::ui::log("Patching the kernelcache for later PPN NAND");
+    let key = keys.require("Kernelcache")?;
+    let name = key.filename.clone();
+    ipsw::extract_member(&work.join("temp.ipsw"), &name, &work.join("kernelcache.orig"))?;
+    match patch_kernel(request, work, "kernelcache.orig", &name, "kernelcache.orig", Some(key), "--ppn-pools") {
+        Ok(()) => add_to_image(work, &[&name])?,
+        Err(error) => crate::ui::warn(&format!("Failed to patch the kernelcache for later PPN NAND: {}", error.message)),
+    }
+    Ok(())
+}
+
+fn patch_kernel(
+    request: &Request<'_>,
+    work: &Path,
+    input: &str,
+    output: &str,
+    template: &str,
+    key: Option<&keys::Key>,
+    patch: &str,
+) -> Result<()> {
+    unpack(request, work, input, "kernelcache.dec", key, Unpack::Kernel)?;
+    fs::remove_file(&work.join("kernelcache.patched"))?;
+    request
+        .tools
+        .command("Kernel64Patcher")?
+        .args(["kernelcache.dec", "kernelcache.patched", patch])
+        .cwd(work)
+        .run_streamed()?;
+    fs::ensure_file(&work.join("kernelcache.patched"))?;
+    img3::pack_kernel(request.tools, Path::new("kernelcache.patched"), Path::new(output), Path::new(template), work)
 }
 
 // the target baseband is too old to be signed, the image gets the newest one and its digests
@@ -464,22 +584,29 @@ pub(crate) fn replace_baseband(request: &Request<'_>, work: &Path) -> Result<()>
     add_to_image(work, &[&member, "BuildManifest.plist"])
 }
 
+const RESTORE_BOOTARGS: &str = "rd=md0 serial=3 nand-enable-reformat=1 amfi=0xff cs_enforcement_disable=1 pio-error=0";
+const MULTIPATCH_BOOTARGS: &str =
+    "rd=md0 serial=3 nand-enable-reformat=1 amfi=0xff amfi_get_out_of_my_way=1 cs_enforcement_disable=1 pio-error=0";
+
 // ios 4 and the 3gs boot the restore only with patched ibss and ibec in the image
-fn patch_boot_chain(request: &Request<'_>, ipsw: &Path, keys: &Keys, work: &Path) -> Result<()> {
+pub(crate) fn patch_boot_chain(request: &Request<'_>, ipsw: &Path, keys: &Keys, work: &Path) -> Result<()> {
     for component in ["iBSS", "iBEC"] {
         let member = format!("Firmware/dfu/{component}.{}ap.RELEASE.dfu", request.device.model);
         let original = format!("{component}.orig");
         let decrypted = format!("{component}.dec");
         let patched = format!("{component}.patched");
         ipsw::extract_member(ipsw, &member, &work.join(&original))?;
-        decrypt(request, work, &original, &decrypted, keys.require(component)?, &[])?;
-        let mut command = request.tools.command("iBoot32Patcher")?.args([decrypted.as_str(), patched.as_str(), "--rsa", "--debug"]);
-        if component == "iBEC" && request.target.major() >= 5 {
-            command = command.arg("--ticket");
+        unpack(request, work, &original, &decrypted, Some(keys.require(component)?), Unpack::Payload)?;
+        let ibec = component == "iBEC";
+        let mut args = vec!["--rsa", "--debug"];
+        if ibec && request.target.major() >= 5 {
+            args.push("--ticket");
         }
-        command.args(["-b", "rd=md0 -v amfi=0xff cs_enforcement_disable=1 pio-error=0"]).cwd(work).run_streamed()?;
+        args.extend(["-b", RESTORE_BOOTARGS]);
+        let chips = ibec && img3::nand_chips(&request.device.product, &request.target.version);
+        img3::patch_loader(request.tools, Path::new(&decrypted), Path::new(&patched), &args, chips, work)?;
         fs::create_dir(&work.join("Firmware/dfu"))?;
-        request.tools.command("xpwntool")?.args([patched.as_str(), member.as_str(), "-t", original.as_str()]).cwd(work).run_streamed()?;
+        pack(request, work, &patched, &member, &original)?;
         add_to_image(work, &[&member])?;
     }
     Ok(())
@@ -514,7 +641,7 @@ fn multipatch(request: &Request<'_>, ipsw: &Path, work: &Path) -> Result<()> {
     let ramdisk = manifest_path(&manifest, "RestoreRamDisk")?;
 
     ipsw::extract_member(&work.join("temp.ipsw"), &ramdisk, &work.join("ramdisk2.orig"))?;
-    request.tools.command("xpwntool")?.args(["ramdisk2.orig", "ramdisk2.dec"]).cwd(work).run_streamed()?;
+    unpack(request, work, "ramdisk2.orig", "ramdisk2.dec", None, Unpack::Payload)?;
     hfsplus(request, work, &["ramdisk2.dec", "extract", "multipatched"])?;
     if fs::size(&work.join("multipatched")) > 0 {
         crate::ui::log("Already multipatched");
@@ -565,30 +692,30 @@ fn multipatch(request: &Request<'_>, ipsw: &Path, work: &Path) -> Result<()> {
                 } else {
                     "Downgrade/RestoreKernelCache"
                 };
-                decrypt(request, work, &file, output, key, &["-decrypt"])?;
+                unpack(request, work, &file, output, Some(key), Unpack::Decrypt)?;
+                if component == "Kernelcache" && img3::ppn_reformat(product, &request.target.version) {
+                    patch_kernel(request, work, &file, output, output, Some(key), "--ppn-reformat")?;
+                }
                 add_to_image(work, &[output])?;
             }
             _ => {
                 let original = format!("{component}.orig");
                 let decrypted = format!("{component}.dec");
                 fs::copy(&local, &work.join(&original))?;
-                decrypt(request, work, &original, &decrypted, key, &[])?;
+                unpack(request, work, &original, &decrypted, Some(key), Unpack::Payload)?;
                 if component == "RestoreRamdisk" {
                     continue;
                 }
                 let patched = format!("{component}.patched");
-                let mut command = request
-                    .tools
-                    .command("iBoot32Patcher")?
-                    .args([decrypted.as_str(), patched.as_str(), "--rsa", "--debug"]);
-                if component == "iBEC" && use_ticket {
-                    command = command.arg("--ticket");
+                let ibec = component == "iBEC";
+                let mut args = vec!["--rsa", "--debug"];
+                if ibec && use_ticket {
+                    args.push("--ticket");
                 }
-                command
-                    .args(["-b", "rd=md0 -v nand-enable-reformat=1 amfi=0xff amfi_get_out_of_my_way=1 cs_enforcement_disable=1 pio-error=0"])
-                    .cwd(work)
-                    .run_streamed()?;
-                request.tools.command("xpwntool")?.args([patched.as_str(), member.as_str(), "-t", original.as_str()]).cwd(work).run_streamed()?;
+                args.extend(["-b", MULTIPATCH_BOOTARGS]);
+                let chips = ibec && img3::nand_chips(product, &request.target.version);
+                img3::patch_loader(request.tools, Path::new(&decrypted), Path::new(&patched), &args, chips, work)?;
+                pack(request, work, &patched, &member, &original)?;
                 let mut members = vec![member.clone()];
                 if request.target.major() >= 8 {
                     let copy = format!("Firmware/dfu/{component}.{model}.RELEASE.dfu");
@@ -650,12 +777,7 @@ fn multipatch(request: &Request<'_>, ipsw: &Path, work: &Path) -> Result<()> {
     }
     fs::write_string(&work.join("multipatched"), "multipatched\n")?;
     hfsplus(request, work, &[new_ramdisk, "add", "multipatched", "multipatched"])?;
-    request
-        .tools
-        .command("xpwntool")?
-        .args([new_ramdisk, ramdisk.as_str(), "-t", "RestoreRamdisk.orig"])
-        .cwd(work)
-        .run_streamed()?;
+    pack(request, work, new_ramdisk, &ramdisk, "RestoreRamdisk.orig")?;
     add_to_image(work, &[&ramdisk])
 }
 
@@ -691,6 +813,16 @@ mod tests {
     }
 
     #[test]
+    fn the_jailbreak_follows_the_target() {
+        assert!(jailbreak_applies("iPhone4,1", "6.1.3", false, true));
+        assert!(!jailbreak_applies("iPhone4,1", "6.1.3", false, false));
+        assert!(!jailbreak_applies("iPhone4,1", "9.3.6", false, true));
+        assert!(!jailbreak_applies("iPhone5,2", "10.3.3", false, true));
+        assert!(jailbreak_applies("iPhone4,1", "9.3.5", true, false));
+        assert!(!jailbreak_applies("iPhone3,1", "4.1", true, true));
+    }
+
+    #[test]
     fn refuses_file_names_that_leave_the_work_folder() {
         let restore = plist::parse(b"<dict><key>a</key><string>../x</string><key>b</key><string>ok.dmg</string></dict>").unwrap();
         assert!(restore_plist_name(&restore, "a").is_err());
@@ -706,25 +838,62 @@ pub fn build_for_device(
     target: &mut crate::restore::Target,
     opts: &crate::options::Options,
 ) -> Result<PathBuf> {
+    let jailbreak = jailbreak_applies(&device.product, &target.version, target.powder, opts.jailbreak);
+    if opts.jailbreak && !jailbreak {
+        crate::ui::warn(&format!("Jailbreak is not available for iOS {}", target.version));
+    }
+    let neither = !opts.cydia && !opts.melder;
+    if jailbreak && neither {
+        crate::ui::warn("A package manager is required, adding Cydia and Melder");
+    }
+    let cydia = jailbreak && (opts.cydia || neither);
+    let hacktivate = jailbreak && opts.hacktivate;
+    let verbose = opts.verbose && verbose_applies(&device.product, &target.version, target.powder, target.other);
     let mut request = Request {
         paths,
         platform,
         tools,
         device,
         target,
-        jailbreak: opts.jailbreak,
+        jailbreak,
+        cydia,
+        melder: jailbreak && (opts.melder || neither),
+        openssh: opts.openssh,
+        debs: opts.debs_folder().filter(|_| jailbreak),
+        system_partition: opts.system_partition,
         memory: opts.memory,
-        verbose: opts.verbose,
-        stashing: opts.stashing,
-        hacktivate: opts.hacktivate,
+        verbose,
+        stashing: cydia && opts.stashing,
+        hacktivate,
         disable_bbupdate: opts.disable_bbupdate,
         dead_bb: opts.dead_bb,
         gasgauge: opts.gasgauge_patch,
-        activation_records: opts.activation_records,
-        skip_first: opts.skip_first,
+        // a hacktivated system takes no activation records
+        activation_records: opts.activation_records && !hacktivate,
         bootargs: opts.bootargs.clone(),
     };
     prepare(&mut request)
+}
+
+// whether the custom image of this target is jailbroken
+pub fn jailbreak_applies(product: &str, version: &str, powder: bool, wanted: bool) -> bool {
+    let major = device::version_major(version);
+    if powder && matches!(major, 8 | 9) {
+        // powdersn0w patches these systems through the jailbreak
+        return true;
+    }
+    let untethered = match major {
+        3..=8 => true,
+        9 => !matches!(version, "9.3.5" | "9.3.6"),
+        _ => false,
+    };
+    let early_four = powder && (version.starts_with("4.0") || version.starts_with("4.1"));
+    let old_touch = product == "iPod2,1" && version.starts_with("3.1");
+    wanted && untethered && !early_four && !old_touch
+}
+
+fn verbose_applies(product: &str, version: &str, powder: bool, other: bool) -> bool {
+    powder || (product == "iPhone2,1" && !other && !matches!(version, "6.1.6" | "4.1"))
 }
 
 // the a7 10.3.3 ota restore uses pre-patched ibss and ibec images. the patches are
@@ -822,7 +991,7 @@ pub fn prepare_tethered(
     let original = work.join(ramdisk_name);
     ipsw::extract_member(ipsw, ramdisk_name, &original)?;
     let raw = work.join("ramdisk.raw");
-    tools.run("xpwntool", &[&original.display().to_string(), &raw.display().to_string(), "-iv", &key.iv, "-k", &key.key])?;
+    img3::unpack(tools, &device.product, &original, &raw, Some(key), Unpack::Payload, &work)?;
     let options = if device.product == "iPad1,1" && target.major() == 4 {
         format!("options.{}.plist", device.model)
     } else if target.major() <= 4 {
@@ -842,7 +1011,9 @@ pub fn prepare_tethered(
     fs::write_string(&extracted, &plist::write_xml(&options_value))?;
     tools.run("hfsplus", &[&raw.display().to_string(), "rm", &format!("usr/local/share/restore/{}", options)])?;
     tools.run("hfsplus", &[&raw.display().to_string(), "add", &extracted.display().to_string(), &format!("usr/local/share/restore/{}", options)])?;
-    tools.run("xpwntool", &[&raw.display().to_string(), &original.display().to_string(), "-t", &original.display().to_string()])?;
+    let packed = work.join("ramdisk.packed");
+    img3::pack(tools, &raw, &packed, &original, &work)?;
+    fs::copy(&packed, &original)?;
     CommandSpec::new("zip")
         .args(["-r0"])
         .arg(&custom)

@@ -4,6 +4,7 @@ use crate::bundle::Role;
 use crate::custom::{self, Image, Request};
 use crate::error::{Error, Result};
 use crate::fs;
+use crate::img3::{self, Unpack};
 use crate::ipsw;
 use crate::keys::{self, Keys};
 use crate::payloads;
@@ -11,8 +12,10 @@ use crate::plist::{self, Value};
 use crate::shell::CommandSpec;
 use std::path::{Path, PathBuf};
 
-const BOOTARGS: &str = "pio-error=0 debug=0x2014e serial=3";
+const BOOTARGS: &str = "pio-error=0";
 const VERBOSE_BOOTARGS: &str = "pio-error=0 -v";
+const CSBYPASS: &str = "amfi=0xff cs_enforcement_disable=1";
+const LOGO_RETAG: [&str; 6] = ["--retag", "logo", "logb", "--retag", "recm", "recb"];
 const BATTERY_IMAGES: [&str; 7] = [
     "BatteryCharging0",
     "BatteryCharging1",
@@ -35,8 +38,10 @@ pub fn prepare(request: &mut Request<'_>) -> Result<PathBuf> {
     let target = absolute(request.target.ipsw.as_deref(), "target")?;
     let base = absolute(request.target.base_ipsw.as_deref(), "base")?;
     let ios4 = request.target.major() == 4;
-    // ios 4 boots through an apticket image made from the base blob
-    let apticket = if ios4 { Some(absolute(request.target.shsh.as_deref(), "base SHSH")?) } else { None };
+    // the restore of ios 4 writes an apticket image made from the base blob, fail before building
+    if ios4 {
+        absolute(request.target.shsh.as_deref(), "base SHSH")?;
+    }
 
     let work = request.paths.tmp.join("powder");
     fs::remove_dir(&work)?;
@@ -67,9 +72,6 @@ pub fn prepare(request: &mut Request<'_>) -> Result<PathBuf> {
         "-base".into(),
         base.display().to_string(),
     ];
-    if let Some(apticket) = &apticket {
-        args.extend(["-apticket".into(), apticket.display().to_string()]);
-    }
     if request.memory {
         args.push("-memory".into());
     }
@@ -77,24 +79,25 @@ pub fn prepare(request: &mut Request<'_>) -> Result<PathBuf> {
     if update_baseband {
         args.push("-bbupdate".into());
     }
-    args.extend(["-S".into(), "500".into()]);
+    args.extend(["-S".into(), request.system_partition.to_string()]);
 
     let mut bootargs = String::from(if request.verbose { VERBOSE_BOOTARGS } else { BOOTARGS });
+    for extra in request.bootargs.as_deref().into_iter().chain([CSBYPASS]) {
+        bootargs.push(' ');
+        bootargs.push_str(extra);
+    }
     if ios4 {
-        if let Some(extra) = request.bootargs.as_deref() {
-            bootargs.push(' ');
-            bootargs.push_str(extra);
-        }
-        let mut flags = vec!["--rsa", "--boot-partition", "--boot-ramdisk", "--logo4"];
+        let mut flags = vec!["--boot-partition", "--boot-ramdisk"];
+        flags.extend(LOGO_RETAG);
         if !matches!(version.as_str(), "4.3.4" | "4.3.5") {
             flags.push("--433");
         }
-        flags.extend(["-b", &bootargs]);
+        flags.extend(["--debug", "-b", &bootargs]);
         patch_iboot(request, &target_keys, &target, "iBoot", &flags, &work)?;
         // the ramdisk installs this iboot from bin.tar
         fs::copy(&work.join("src/bin4.tar"), &work.join("src/bin.tar"))?;
         CommandSpec::new("tar").args(["-rf", "src/bin.tar", "iBoot"]).cwd(&work).run_streamed()?;
-        fs::copy(&work.join("src").join(reboot4(&product)), &work.join("partition"))?;
+        fs::copy(&work.join("src").join(reboot4(&product, &base_version)), &work.join("partition"))?;
     } else {
         let script = fs::read_string(&work.join("src/partition"))?;
         fs::write_string(&work.join("partition"), &partition_script(&script, &product))?;
@@ -115,15 +118,13 @@ pub fn prepare(request: &mut Request<'_>) -> Result<PathBuf> {
         }
     }
     if request.jailbreak {
-        let names = payloads::powder(&product, &version, &target_build, request.stashing);
+        let names = payloads::powder(&product, &version, &target_build, custom::choices(request));
         for file in custom::jailbreak_payloads(request, &names, &work)? {
             args.push(file.display().to_string());
         }
     }
-    // ios 5 looks for the personalized baseband here, the restore writes it to the ios 6 path
-    if product == "iPhone4,1" && request.target.major() == 5 && !request.disable_bbupdate {
-        fs::write(&work.join("trek-personalized.tar"), &trek_link_tar())?;
-        args.push("trek-personalized.tar".into());
+    if let Some(extra) = custom::trek_link(request, &work)? {
+        args.push(extra);
     }
 
     let command = request.tools.command("powdersn0w")?.args(&args);
@@ -135,18 +136,24 @@ pub fn prepare(request: &mut Request<'_>) -> Result<PathBuf> {
 
     if ios4 {
         restore_battery_images(&target, &base, &work)?;
-        patch_boot_chain(request, &target_keys, &target, &work)?;
-        patch_apple_logo(request, &target_keys, &work)?;
+        custom::patch_boot_chain(request, &target, &target_keys, &work)?;
         fs::copy(&work.join("iBoot"), &work.join(all_flash(request)).join(format!("iBoot2.{}ap.RELEASE.img3", request.device.model)))?;
         custom::add_to_image(&work, &["Firmware"])?;
     } else {
-        if request.target.major() <= 6 {
-            let file = patch_iboot(request, &target_keys, &work.join("temp.ipsw"), "iBoot2", &["--logo"], &work)?;
+        // powdersn0w already added debug and boot-args to the jailbroken 6, 8 and 9
+        let major = request.target.major();
+        let mut flags: Vec<&str> = Vec::new();
+        if !matches!(major, 7..=9) {
+            flags.extend(LOGO_RETAG);
+        }
+        if !(request.jailbreak && matches!(major, 6 | 8 | 9)) {
+            flags.extend(["--debug", "-b", &bootargs]);
+        }
+        if !flags.is_empty() {
+            let file = patch_iboot(request, &target_keys, &work.join("temp.ipsw"), "iBoot2", &flags, &work)?;
             custom::add_to_image(&work, &[&file])?;
         }
-        if product == "iPhone4,1" && version.starts_with("5.1") {
-            patch_nand_kernel(request, &target_keys, &work)?;
-        }
+        custom::later_nand(request, &target_keys, &work)?;
         restore_battery_images(&target, &base, &work)?;
         let latest = request.device.latest_image().map(|(version, _)| version).unwrap_or("");
         if update_baseband && version != latest {
@@ -155,6 +162,7 @@ pub fn prepare(request: &mut Request<'_>) -> Result<PathBuf> {
     }
 
     let output = request.paths.root.join(format!("{product}_{version}_{target_build}_custom_drav6.ipsw"));
+    crate::marker::write(&custom::marker(request), &work.join("temp.ipsw"), &work)?;
     fs::copy(&work.join("temp.ipsw"), &output)?;
     request.target.custom = Some(output.clone());
     crate::ui::log(&format!("Custom IPSW saved at {}", output.display()));
@@ -195,12 +203,12 @@ fn partition_script(script: &str, product: &str) -> String {
         .collect()
 }
 
-// the ipad 2 and ipod touch 4 binary also sets boot-ramdisk
-fn reboot4(product: &str) -> &'static str {
-    if product.starts_with("iPad2,") || product == "iPod4,1" {
-        "reboot4"
-    } else {
+// reboot4_nbr leaves boot-ramdisk unset, an ios 5 base and the gsm iphone 4 need that
+fn reboot4(product: &str, base_version: &str) -> &'static str {
+    if base_version.starts_with("5.") || product == "iPhone3,1" {
         "reboot4_nbr"
+    } else {
+        "reboot4"
     }
 }
 
@@ -216,7 +224,7 @@ fn retag(path: &Path, tag: &[u8; 2]) -> Result<()> {
     fs::write(path, &bytes)
 }
 
-// writes work/iBoot and returns the member name of the re-encrypted image below work
+// writes work/iBoot and returns the member name of the patched image below work
 fn patch_iboot(
     request: &Request<'_>,
     keys: &Keys,
@@ -228,59 +236,28 @@ fn patch_iboot(
     let key = keys.require("iBoot")?;
     let member = format!("{}/{}", all_flash(request), key.filename.replacen("iBoot", name, 1));
     ipsw::extract_member(source, &member, &work.join("iBoot.orig"))?;
-    custom::decrypt(request, work, "iBoot.orig", "iBoot.dec", key, &[])?;
-    request
-        .tools
-        .command("iBoot32Patcher")?
-        .args(["iBoot.dec", "iBoot.pwned"])
-        .args(flags)
-        .cwd(work)
-        .run_streamed()?;
-    if fs::size(&work.join("iBoot.pwned")) == 0 {
-        return Err(Error::new("patching iBoot failed"));
+    custom::unpack(request, work, "iBoot.orig", "iBoot.dec", Some(key), Unpack::Payload)?;
+    // powdersn0w has already removed the signature checks of the image it installed
+    let mut args: Vec<&str> = Vec::new();
+    if !matches!(flags.first(), Some(&"--retag" | &"--debug")) {
+        args.push("--rsa");
     }
-    if request.device.product == "iPhone4,1" && request.target.version.starts_with("5.1") {
-        nand_patch(request, work, "iBoot.pwned");
+    args.extend(flags);
+    let (product, version) = (request.device.product.as_str(), request.target.version.as_str());
+    let chips = img3::nand_chips(product, version);
+    img3::patch_loader(request.tools, Path::new("iBoot.dec"), Path::new("iBoot.pwned"), &args, chips, work)?;
+    if img3::ppn_pools(product, version) {
+        match img3::kairos(request.tools, Path::new("iBoot.pwned"), Path::new("iBoot.nand"), &["--ppn-pools"], work) {
+            Ok(()) => fs::copy(&work.join("iBoot.nand"), &work.join("iBoot.pwned"))?,
+            Err(error) => crate::ui::warn(&format!("Failed to patch iBoot for later PPN NAND: {}", error.message)),
+        }
     }
-    request.tools.command("xpwntool")?.args(["iBoot.pwned", "iBoot", "-t", "iBoot.orig"]).cwd(work).run_streamed()?;
+    custom::pack(request, work, "iBoot.pwned", "iBoot", "iBoot.orig")?;
+    // the second stage accepts this tag
     retag(&work.join("iBoot"), b"bo")?;
     fs::create_dir(&work.join(all_flash(request)))?;
-    let mut command = request.tools.command("xpwntool")?.args(["iBoot.pwned", &member, "-t", "iBoot"]);
-    if !key.iv.is_empty() {
-        command = command.args(["-iv", &key.iv, "-k", &key.key]);
-    }
-    command.cwd(work).run_streamed()?;
+    custom::pack(request, work, "iBoot.pwned", &member, "iBoot")?;
     Ok(member)
-}
-
-// only the later 4s revisions need it, the others restore without
-fn nand_patch(request: &Request<'_>, work: &Path, file: &str) -> bool {
-    let patched = format!("{file}.nand");
-    let result = request
-        .tools
-        .command("ios5nandpatcher")
-        .and_then(|command| command.args([file, &patched]).cwd(work).run_streamed())
-        .and_then(|()| fs::copy(&work.join(&patched), &work.join(file)));
-    if let Err(error) = &result {
-        crate::ui::warn(&format!("Failed to patch {file} for later iPhone 4S NAND: {}", error.message));
-    }
-    result.is_ok()
-}
-
-fn patch_nand_kernel(request: &Request<'_>, keys: &Keys, work: &Path) -> Result<()> {
-    const MEMBER: &str = "kernelcache.release.n94";
-    let key = keys.require("Kernelcache")?;
-    ipsw::extract_member(&work.join("temp.ipsw"), MEMBER, &work.join("kernelcache.orig"))?;
-    custom::decrypt(request, work, "kernelcache.orig", "kernelcache.dec", key, &[])?;
-    if !nand_patch(request, work, "kernelcache.dec") {
-        return Ok(());
-    }
-    let mut command = request.tools.command("xpwntool")?.args(["kernelcache.dec", MEMBER, "-t", "kernelcache.orig"]);
-    if !key.iv.is_empty() {
-        command = command.args(["-iv", &key.iv, "-k", &key.key]);
-    }
-    command.cwd(work).run_streamed()?;
-    custom::add_to_image(work, &[MEMBER])
 }
 
 fn manifest_images(ipsw_file: &Path, scratch: &Path) -> Result<Vec<Option<String>>> {
@@ -344,36 +321,8 @@ fn bundle_folder(work: &Path) -> Result<String> {
     Ok(format!("Firmware/all_flash/all_flash.{board}.production"))
 }
 
-// ios 4 restores through a stock ramdisk, its loaders have to accept the patched images
-fn patch_boot_chain(request: &Request<'_>, keys: &Keys, target: &Path, work: &Path) -> Result<()> {
-    fs::create_dir(&work.join("Firmware/dfu"))?;
-    for component in ["iBSS", "iBEC"] {
-        let member = format!("Firmware/dfu/{component}.{}ap.RELEASE.dfu", request.device.model);
-        let original = format!("{component}.orig");
-        let decrypted = format!("{component}.dec");
-        let patched = format!("{component}.patched");
-        ipsw::extract_member(target, &member, &work.join(&original))?;
-        custom::decrypt(request, work, &original, &decrypted, keys.require(component)?, &[])?;
-        request
-            .tools
-            .command("iBoot32Patcher")?
-            .args([decrypted.as_str(), patched.as_str(), "--rsa", "--debug", "-b", "rd=md0 -v amfi=0xff cs_enforcement_disable=1 pio-error=0"])
-            .cwd(work)
-            .run_streamed()?;
-        request.tools.command("xpwntool")?.args([patched.as_str(), member.as_str(), "-t", original.as_str()]).cwd(work).run_streamed()?;
-    }
-    Ok(())
-}
-
-fn patch_apple_logo(request: &Request<'_>, keys: &Keys, work: &Path) -> Result<()> {
-    let key = keys.require("AppleLogo")?;
-    let member = format!("{}/{}", all_flash(request), key.filename);
-    ipsw::extract_member(&work.join("temp.ipsw"), &member, &work.join(&member))?;
-    retag(&work.join(&member), b"4g")
-}
-
 // a ustar archive with one symlink, written by hand so hosts without symlinks can build it too
-fn trek_link_tar() -> Vec<u8> {
+pub(crate) fn trek_link_tar() -> Vec<u8> {
     let entries = [
         ("usr/", b'5', ""),
         ("usr/standalone/", b'5', ""),
@@ -426,10 +375,11 @@ mod tests {
     }
 
     #[test]
-    fn ios_4_takes_the_reboot_binary_of_the_device() {
-        assert_eq!(reboot4("iPad2,3"), "reboot4");
-        assert_eq!(reboot4("iPod4,1"), "reboot4");
-        assert_eq!(reboot4("iPhone4,1"), "reboot4_nbr");
+    fn ios_4_takes_the_reboot_binary_of_the_base() {
+        assert_eq!(reboot4("iPad2,3", "9.3.6"), "reboot4");
+        assert_eq!(reboot4("iPod4,1", "6.1.6"), "reboot4");
+        assert_eq!(reboot4("iPhone3,1", "7.1.2"), "reboot4_nbr");
+        assert_eq!(reboot4("iPad2,1", "5.1.1"), "reboot4_nbr");
     }
 
     #[test]
