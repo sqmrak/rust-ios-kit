@@ -8,6 +8,7 @@ pub mod config;
 pub mod device;
 pub mod custom;
 pub mod device_db;
+pub mod dpkg;
 pub mod dfu;
 pub mod error;
 pub mod frontend;
