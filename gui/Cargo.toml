@@ -1,6 +1,6 @@
 [package]
 name = "rust-ios-kit-gui"
-version = "1.1.0-stable"
+version = "1.2.0-stable"
 edition = "2021"
 build = "../scripts/windows_icon.rs"
 description = "window for rust-ios-kit"
