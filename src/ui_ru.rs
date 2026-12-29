@@ -219,7 +219,7 @@ pub fn translate(text: &str) -> &str {
         "Remove Account" => "Удалить аккаунт",
         "Hacktivate the device as well?" => "Заодно выполнить hacktivation?",
         "This option is experimental and may have very low success rates booting." => "Режим экспериментальный, устройство может загружаться очень редко.",
-        "* Supported iOS versions: 14.0 to 16.6.1, A13 from 13.4" => "* Поддерживаются iOS 14.0 - 16.6.1, на A13 с 13.4",
+        "* Supported iOS versions: 14.0 to 17.7, A13 from 16.0" => "* Поддерживаются iOS 14.0 - 17.7, на A13 с 16.0",
         "Enter the two-factor code (or sms): " => "Код двухфакторной проверки (или sms): ",
         "* Your Apple ID and password are only sent to Apple servers." => "* Apple ID и пароль отправляются только на серверы Apple.",
         "Apple ID: " => "Apple ID: ",

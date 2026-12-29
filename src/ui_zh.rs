@@ -205,7 +205,7 @@ pub fn translate(text: &str) -> &str {
         "Remove Account" => "移除账户",
         "Hacktivate the device as well?" => "同时进行 Hacktivation 吗？",
         "This option is experimental and may have very low success rates booting." => "此选项为实验性功能，启动成功率可能很低。",
-        "* Supported iOS versions: 14.0 to 16.6.1, A13 from 13.4" => "* 支持 iOS 14.0 至 16.6.1，A13 从 13.4 起",
+        "* Supported iOS versions: 14.0 to 17.7, A13 from 16.0" => "* 支持 iOS 14.0 至 17.7，A13 从 16.0 起",
         "Enter the two-factor code (or sms): " => "输入双重认证验证码（或 sms）：",
         "* Your Apple ID and password are only sent to Apple servers." => "* Apple ID 和密码只会发送到 Apple 服务器。",
         "Apple ID: " => "Apple ID：",

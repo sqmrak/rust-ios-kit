@@ -194,7 +194,7 @@ impl<'a> Session<'a> {
             return Ok(());
         };
         restore::pwn_dfu(self.paths, self.platform, self.tools, &self.device, self.opts.pwned_dfu)?;
-        crate::a12a13::send(self.tools, &self.paths.saved.join(&product).join(folder).join("iBSS.boot"))
+        crate::a12a13::send(self.platform, self.tools, &self.paths.saved.join(&product).join(folder).join("iBSS.boot"))
     }
 
     fn enter_pwned(&mut self) -> Result<()> {
@@ -258,7 +258,7 @@ impl<'a> Session<'a> {
                 if tethered {
                     ui::warn("A tethered restore requires pwnDFU and wipes the device");
                     if self.device.usbliter8() {
-                        ui::print("* Supported iOS versions: 14.0 to 16.6.1, A13 from 13.4");
+                        ui::print("* Supported iOS versions: 14.0 to 17.7, A13 from 16.0");
                     }
                 }
                 let version = ui::read_line("Enter the iOS version (eg. 10.3.3): ")?;
@@ -666,7 +666,7 @@ impl<'a> Session<'a> {
         )?;
         let boot = crate::a12a13::boot_folder(self.paths, &self.device.product, &self.target.version, &self.target.build);
         if !self.opts.pwned_recovery {
-            crate::a12a13::send(self.tools, &boot.join("iBSS.patch"))?;
+            crate::a12a13::send(self.platform, self.tools, &boot.join("iBSS.patch"))?;
         }
         restore::wait_for_mode(self.tools, Mode::Recovery, 50)?;
         self.refresh()?;

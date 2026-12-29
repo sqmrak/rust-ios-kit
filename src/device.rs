@@ -141,9 +141,7 @@ impl Device {
         if proc != 12 && proc != 13 {
             return false;
         }
-        !(self.product.starts_with("iPad8,")
-            || matches!(self.product.as_str(), "iPad11,6" | "iPad11,7")
-            || self.product.starts_with("iPad12,"))
+        !self.product.starts_with("iPad8,")
     }
 
     pub fn supports_unsupported_notice(&self) -> bool {
@@ -305,14 +303,14 @@ pub fn latest_image(product: &str) -> Option<(&'static str, &'static str)> {
         _ if product.starts_with("iPhone8,") || product.starts_with("iPhone9,") => ("15.8.8", "19H422"),
         "iPod9,1" => ("15.8.8", "19H422"),
         _ if product.starts_with("iPad6,") || product.starts_with("iPhone10,") => ("16.7.16", "20H392"),
-        "iPad7,11" | "iPad7,12" => ("18.7.12", "22H390"),
+        "iPad7,11" | "iPad7,12" => ("18.7.13", "22H401"),
         _ if product.starts_with("iPad7,1") || product.starts_with("iPad7,2") || product.starts_with("iPad7,3")
             || product.starts_with("iPad7,4") || product.starts_with("iPad7,5") || product.starts_with("iPad7,6") =>
         {
-            ("17.7.11", "21H461")
+            ("17.7.12", "21H472")
         }
-        _ if product.starts_with("iPhone11,") => ("18.7.12", "22H390"),
-        _ if product.starts_with("iPad8,") || product.starts_with("iPad11,") => ("26.7.3", "23H131"),
+        _ if product.starts_with("iPhone11,") => ("18.7.13", "22H401"),
+        _ if product.starts_with("iPad8,") || product.starts_with("iPad11,") => ("26.7.5", "23H250"),
         _ => return None,
     };
     Some(pair)

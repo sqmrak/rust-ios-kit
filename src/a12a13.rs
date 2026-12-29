@@ -16,8 +16,11 @@ use std::path::{Path, PathBuf};
 // restored_external is taken from the iphone x ramdisk of the same major version
 const DONOR: &str = "https://updates.cdn-apple.com";
 
-fn donor(major: u32) -> (&'static str, &'static str) {
+fn donor(major: u32, minor: u32) -> (&'static str, &'static str) {
     match major {
+        17 if minor >= 4 => ("096-18092-354.dmg", "2024WinterFCS/fullrestores/052-61449/211A56A4-2B9B-4054-A190-73227405F1C7/iPad_64bit_TouchID_ASTC_17.4_21E219_Restore.ipsw"),
+        17 if minor >= 1 => ("097-22998-092.dmg", "2023FallFCS/fullrestores/042-07636/DBDB5860-91CF-4757-B7BD-6402D4445AF2/iPad_64bit_TouchID_ASTC_17.1_21B74_Restore.ipsw"),
+        17 => ("097-83622-002.dmg", "2023FallFCS/fullrestores/042-49474/5DF24914-F32D-4940-830F-3D8C8860A75B/iPad_64bit_TouchID_ASTC_17.0_21A329_Restore.ipsw"),
         16 => ("098-08863-001.dmg", "2022FallFCS/fullrestores/012-65861/0A0400A0-2174-4D49-91B7-43FC9DE24272/iPhone10,3,iPhone10,6_16.0_20A362_Restore.ipsw"),
         15 => ("018-79907-001.dmg", "2021FallFCS/fullrestores/002-02910/AF984499-D03A-43E7-9472-6D16BA756E5E/iPhone10,3,iPhone10,6_15.0_19A346_Restore.ipsw"),
         14 => ("048-58904-639.dmg", "2020SummerFCS/fullrestores/001-46617/B62CA88B-EB85-4A5A-9440-7E0B90B02006/iPhone10,3,iPhone10,6_14.0_18A373_Restore.ipsw"),
@@ -76,7 +79,19 @@ pub fn parts(product: &str) -> Option<Parts> {
         wireless: Some(wireless),
         ..a12(family, board, aop, isp, "kernelcache.release.iphone12x", mtfw)
     };
+    // the two later ipads with these chips have their own boards and no suffix in their names
+    let ipad9 = |mtfw| a12("ipad11b", "ipad11b", "ipad11baop", "adc-petra-j17x.im4p", "kernelcache.release.ipad11x", mtfw);
+    let ipad10 = |mtfw| Parts {
+        gfx: "armfw_g12p.im4p",
+        ane: "h12_ane_fw_metis.im4p",
+        ave: "AppleAVE2FW_H12.im4p",
+        ..a12("ipad12p", "ipad12p", "ipad12paop", "adc-zelus-j18x.im4p", "kernelcache.release.ipad12x", mtfw)
+    };
     Some(match product {
+        "iPad11,6" => ipad9("J171a_Multitouch.im4p"),
+        "iPad11,7" => ipad9("J172a_Multitouch.im4p"),
+        "iPad12,1" => ipad10("J181_Multitouch.im4p"),
+        "iPad12,2" => ipad10("J182_Multitouch.im4p"),
         "iPad11,1" => ipad("j210", "J210_Multitouch.im4p"),
         "iPad11,2" => ipad("j210", "J211_Multitouch.im4p"),
         "iPad11,3" => ipad("j217", "J217_Multitouch.im4p"),
@@ -105,8 +120,8 @@ pub fn parts(product: &str) -> Option<Parts> {
 pub fn supports(product: &str, version: &str) -> bool {
     let mut numbers = version.split('.').map(|part| part.parse::<u32>().unwrap_or(0));
     let release = (numbers.next().unwrap_or(0), numbers.next().unwrap_or(0));
-    let lowest = if device::proc_for(product) == 13 { (13, 4) } else { (14, 0) };
-    parts(product).is_some() && release >= lowest && release <= (16, 6)
+    let lowest = if device::proc_for(product) == 13 { (16, 0) } else { (14, 0) };
+    parts(product).is_some() && release >= lowest && release.0 <= 17 && release <= (17, 7)
 }
 
 pub fn boot_folder(paths: &Paths, product: &str, version: &str, build: &str) -> PathBuf {
@@ -201,7 +216,7 @@ pub struct Sources<'a> {
 }
 
 const TOOLS: [&str; 12] = [
-    "img4", "iBootPatch", "iBootpatch2", "iBoot64Patcher", "Kernel64Patcher", "sepfix", "kerneldiff",
+    "img4", "iBootPatch", "iBootpatch2", "Kernel64Patcher2", "pwnagetool", "sepfix", "kerneldiff",
     "asr64_patcher", "ldid", "restoredpatcher", "ipx_restored_patcher", "trustcache",
 ];
 
@@ -226,6 +241,10 @@ pub fn prepare(paths: &Paths, platform: &Platform, tools: &Toolbox, device: &Dev
     }
     let ramdisk_tool = if (major, minor) >= (16, 1) { "apfs-tool" } else { "hfsplus" };
     tools.path(ramdisk_tool)?;
+    if major >= 17 {
+        tools.path("apfs-tool")?;
+        tools.path("dtpatcher")?;
+    }
 
     let work = paths.tmp.join("a12a13");
     fs::remove_dir(&work)?;
@@ -242,13 +261,8 @@ pub fn prepare(paths: &Paths, platform: &Platform, tools: &Toolbox, device: &Dev
     let ibss_member = format!("target/Firmware/dfu/iBSS.{}.RELEASE.im4p", parts.board);
     job.tool("img4", &["-i", &ibss_member, "-o", "iBSS.raw", "-k", &format!("{}{}", ibss.iv, ibss.key)])?;
     let patched = boot.join("iBSS.patch").display().to_string();
-    if major >= 15 || (device.proc() == 13 && major == 14) {
-        job.tool("iBootPatch", &["iBSS.raw", &patched])?;
-        job.tool("iBootPatch", &["-v", "-b", "-v", "iBSS.raw", "iBSS.patchboot"])?;
-    } else {
-        job.tool("iBoot64Patcher", &["iBSS.raw", &patched])?;
-        job.tool("iBoot64Patcher", &["iBSS.raw", "iBSS.patchboot", "-b", "-v"])?;
-    }
+    job.tool("iBootPatch", &["iBSS.raw", &patched])?;
+    job.tool("iBootPatch", &["-v", "-b", "-v", "iBSS.raw", "iBSS.patchboot"])?;
     job.tool("iBootpatch2", &["iBSS.patchboot", &boot.join("iBSS.boot").display().to_string()])?;
     let ibec = format!("base/Firmware/dfu/iBEC.{}.RELEASE.im4p", parts.board);
     job.tool("img4", &["-i", &patched, "-o", &ibec, "-A", "-T", "ibec"])?;
@@ -279,13 +293,20 @@ pub fn prepare(paths: &Paths, platform: &Platform, tools: &Toolbox, device: &Dev
     }
 
     crate::ui::log("Moving the target firmware into the base");
-    job.take(&format!("Firmware/AOP/aopfw-{}.im4p", parts.aop), &format!("Firmware/AOP/aopfw-{}.RELEASE.im4p", parts.aop))?;
+    // 17.5 renamed the always on processor firmware to the name the base uses
+    let release = format!("Firmware/AOP/aopfw-{}.RELEASE.im4p", parts.aop);
+    if (major, minor) >= (17, 5) {
+        job.take(&release, &release)?;
+    } else {
+        job.take(&format!("Firmware/AOP/aopfw-{}.im4p", parts.aop), &release)?;
+    }
     for (folder, file) in [("agx", parts.gfx), ("ane", parts.ane), ("isp_bni", parts.isp)] {
         let path = format!("Firmware/{folder}/{file}");
         job.take(&path, &path)?;
     }
     let tree = format!("Firmware/all_flash/DeviceTree.{board}.im4p");
-    job.take(&tree, &tree)?;
+    // ios 17 patches this tree again below
+    fs::copy(&job.target.join(&tree), &job.base.join(&tree))?;
     for name in [parts.codec, parts.haptics, parts.leap].into_iter().flatten() {
         let path = format!("Firmware/{name}");
         job.take_optional(&path, &path)?;
@@ -334,7 +355,7 @@ pub fn prepare(paths: &Paths, platform: &Platform, tools: &Toolbox, device: &Dev
     };
     let mut args = vec!["kernel.raw", "kernelboot.patch"];
     args.extend_from_slice(flags);
-    job.tool("Kernel64Patcher", &args)?;
+    job.tool("Kernel64Patcher2", &args)?;
     if matches!(major, 14 | 15) {
         fs::copy(&work.join("kernelboot.patch"), &work.join("kernelboot.patc"))?;
         fs::remove_file(&work.join("kernelboot.patch"))?;
@@ -346,6 +367,13 @@ pub fn prepare(paths: &Paths, platform: &Platform, tools: &Toolbox, device: &Dev
         job.take(&kernel, &kernel)?;
     } else {
         job.tool("img4", &["-i", &target_kernel, "-o", &format!("base/{kernel}"), "-T", "krnl", "-J", "-P", "kernelboot.diff"])?;
+    }
+
+    if major >= 17 {
+        crate::ui::log("Patching the device tree");
+        job.tool("img4", &["-i", &format!("target/{tree}"), "-o", "DeviceTree.raw"])?;
+        job.tool("dtpatcher", &["DeviceTree.raw", "DeviceTree.patch"])?;
+        job.tool("img4", &["-i", "DeviceTree.patch", "-o", &format!("base/{tree}"), "-A", "-T", "dtre"])?;
     }
 
     crate::ui::log("Patching the restore ramdisk");
@@ -364,16 +392,23 @@ pub fn prepare(paths: &Paths, platform: &Platform, tools: &Toolbox, device: &Dev
 
     if major >= 14 {
         job.tool(ramdisk_tool, &[image, "extract", "usr/lib/libimg4.dylib", "libimg4.dylib"])?;
-        job.tool("libimg4_patcher", &["libimg4.dylib", "libimg4.patch"])?;
+        // 17.4 loads the library under another name
+        let library = if (major, minor) >= (17, 4) {
+            job.tool("Kernel64Patcher2", &["libimg4.dylib", "libimg4.patch", "-li"])?;
+            "usr/lib/libimage4.dylib"
+        } else {
+            job.tool("libimg4_patcher", &["libimg4.dylib", "libimg4.patch"])?;
+            "usr/lib/libimg4.dylib"
+        };
         job.tool("ldid", &["-Sents.plist", "libimg4.patch"])?;
-        replace("libimg4.patch", "usr/lib/libimg4.dylib")?;
+        replace("libimg4.patch", library)?;
         trusted.push("libimg4.patch");
     }
 
     let needs_restored = major >= 16
         || ((product.starts_with("iPhone11,") || product.starts_with("iPhone12,")) && product != "iPhone12,8");
     if needs_restored {
-        let (name, url) = donor(major);
+        let (name, url) = donor(major, minor);
         let cached = paths.saved.join(product).join(name);
         if fs::size(&cached) == 0 {
             job.tool("pzb", &["-g", name, "-o", name, &format!("{DONOR}/{url}")])?;
@@ -381,7 +416,8 @@ pub fn prepare(paths: &Paths, platform: &Platform, tools: &Toolbox, device: &Dev
             fs::copy(&work.join(name), &cached)?;
         }
         job.tool("img4", &["-i", &cached.display().to_string(), "-o", "ramdisk2.raw"])?;
-        job.tool("hfsplus", &["ramdisk2.raw", "extract", "usr/local/bin/restored_external", "restored_external"])?;
+        let reader = if major >= 17 { "apfs-tool" } else { "hfsplus" };
+        job.tool(reader, &["ramdisk2.raw", "extract", "usr/local/bin/restored_external", "restored_external"])?;
         if major >= 16 {
             // -c skips the validation of the cryptex install
             job.tool("restoredpatcher", &["restored_external", "restored_patch", "-c"])?;
@@ -418,10 +454,10 @@ pub fn prepare(paths: &Paths, platform: &Platform, tools: &Toolbox, device: &Dev
 }
 
 // sends one of the saved boot chain files to a device in pwned dfu
-pub fn send(tools: &Toolbox, file: &Path) -> Result<()> {
+pub fn send(platform: &Platform, tools: &Toolbox, file: &Path) -> Result<()> {
     fs::ensure_file(file)?;
     crate::ui::log(&format!("Sending {}", fs::file_name(file)));
-    tools.command("primepwn")?.arg(file).run_streamed()
+    crate::restore::pwnagetool(platform, tools)?.arg("-l").arg(file).run_streamed()
 }
 
 #[cfg(test)]
@@ -431,13 +467,15 @@ mod tests {
     #[test]
     fn every_usbliter8_device_has_its_parts() {
         for product in [
-            "iPad11,1", "iPad11,2", "iPad11,3", "iPad11,4", "iPhone11,2", "iPhone11,4", "iPhone11,6", "iPhone11,8",
+            "iPad11,1", "iPad11,2", "iPad11,3", "iPad11,4", "iPad11,6", "iPad11,7", "iPad12,1", "iPad12,2", "iPhone11,2", "iPhone11,4", "iPhone11,6", "iPhone11,8",
             "iPhone12,1", "iPhone12,3", "iPhone12,5", "iPhone12,8",
         ] {
             let found = parts(product).unwrap_or_else(|| panic!("{product}"));
             let model = crate::device_db::model_for_product(product).unwrap();
             // the cellular ipads boot the loader of the wifi board
             let loader = match model {
+                _ if product.starts_with("iPad12,") => "ipad12p",
+                _ if matches!(product, "iPad11,6" | "iPad11,7") => "ipad11b",
                 "j211" => "j210",
                 "j218" => "j217",
                 model => model,
@@ -445,14 +483,14 @@ mod tests {
             assert_eq!(found.board, loader, "{product}");
         }
         assert_eq!(parts("iPad8,1"), None);
-        assert_eq!(parts("iPad12,1"), None);
+        assert_eq!(parts("iPad13,1"), None);
     }
 
     #[test]
     fn versions_follow_the_processor() {
-        assert!(supports("iPhone11,2", "14.0") && supports("iPhone11,2", "16.6.1"));
-        assert!(!supports("iPhone11,2", "13.7") && !supports("iPhone11,2", "17.0"));
-        assert!(supports("iPhone12,1", "13.4") && !supports("iPhone12,1", "13.3.1"));
+        assert!(supports("iPhone11,2", "14.0") && supports("iPhone11,2", "17.7"));
+        assert!(!supports("iPhone11,2", "13.7") && !supports("iPhone11,2", "18.0"));
+        assert!(supports("iPhone12,1", "16.0") && !supports("iPhone12,1", "15.8"));
     }
 
     #[test]
