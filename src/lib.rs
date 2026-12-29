@@ -13,6 +13,7 @@ pub mod dfu;
 pub mod error;
 pub mod frontend;
 pub mod fs;
+pub mod img3;
 pub mod ipsw;
 pub mod jailbreak;
 pub mod json;
