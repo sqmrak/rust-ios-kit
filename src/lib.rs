@@ -19,6 +19,7 @@ pub mod jailbreak;
 pub mod json;
 pub mod keys;
 pub mod kurouta;
+pub mod marker;
 pub mod menu;
 pub mod payloads;
 pub mod platform;
